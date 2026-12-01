@@ -77,7 +77,7 @@ npm start
 - `npm test` covers the mapping, chords and voice counting.
 - `npx electron scripts/smoke.cjs [fm1]` drives the app.
 - `scripts/fx-check.cjs <model.nam> <ir.wav>` measures the amp/cab/master chain.
-- `scripts/key-check.cjs` checks the TONE3000 key field.
+- `scripts/key-check.cjs` checks the TONE3000 key field, and `scripts/t3k-check.cjs` checks its sign-in callback.
 
 ## Credits
 

@@ -1,6 +1,6 @@
 // Electron shell: serves ./app over a loopback HTTP server (AudioWorklets and wasm need http, not
 // file://), lets the page use Web MIDI without asking, and lets audio start without a click.
-const { app, BrowserWindow, session, shell, ipcMain } = require("electron");
+const { app, BrowserWindow, session, shell, ipcMain, clipboard } = require("electron");
 const { execFile } = require("node:child_process");
 const http = require("node:http");
 const fs = require("node:fs");
@@ -16,8 +16,17 @@ const TYPES = {
 };
 
 function serve() {
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
+    if (url.pathname === "/tone3000/callback") {
+      const r = await t3kCallback(url.searchParams);
+      const msg = r.ok ? "Got it: back to fwsynth, your tone is loading." : r.error === "cancelled" ? "Cancelled. You can close this tab." : "That didn't work: " + r.error;
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(`<!doctype html><meta charset="utf-8"><title>fwsynth</title><body style="font:16px system-ui;background:#14161a;color:#e7e9ee;display:grid;place-items:center;height:90vh"><p>${msg.replace(/</g, "&lt;")}</p>`);
+      const main = BrowserWindow.getAllWindows().find((w) => w.getTitle() === "fwsynth");
+      if (main) { if (main.isMinimized()) main.restore(); main.focus(); }
+      return;
+    }
     let file = path.normalize(path.join(ROOT, decodeURIComponent(url.pathname)));
     if (!file.startsWith(ROOT)) { res.writeHead(403).end(); return; }
     if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, "index.html");
@@ -49,6 +58,7 @@ function installCable() {
   }));
 }
 ipcMain.handle("install-cable", () => installCable());
+ipcMain.handle("copy", (_e, text) => { clipboard.writeText(String(text)); return true; });
 
 // ---------------------------------------------------------------- TONE3000
 // The library of NAM amp models and IRs, through TONE3000's API (https://www.tone3000.com/api):
@@ -66,6 +76,38 @@ function t3kConfig() {
   return null;
 }
 let t3kToken = null, t3kUrls = new Set(); // (only the model URLs TONE3000 just gave us are fetched)
+// sign-ins in progress, by their state: finished by whichever sees the callback first, the
+// TONE3000 window (it redirects to the callback) or the app's own server (when the sign-in ended
+// up in another browser, which then opens the callback address)
+const t3kPending = new Map();
+const T3K_PARTITION = "persist:tone3000";
+async function t3kCallback(p) {
+  const flow = t3kPending.get(p.get("state"));
+  if (!flow) return { ok: false, error: "this sign-in has expired: press Browse again" };
+  t3kPending.delete(p.get("state"));
+  let r;
+  if (p.get("error")) r = { ok: false, error: p.get("error") };
+  else if (!p.get("code") || !p.get("tone_id")) r = { ok: false, error: "cancelled" };
+  else {
+    try {
+      const tr = await fetch(T3K + "/oauth/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ grant_type: "authorization_code", code: p.get("code"), code_verifier: flow.verifier, redirect_uri: flow.redirect, client_id: flow.clientId }) });
+      const tok = await tr.json();
+      if (!tok.access_token) r = { ok: false, error: tok.error_description || tok.error || "sign-in failed" };
+      else {
+        t3kToken = tok.access_token;
+        const id = p.get("tone_id");
+        const tone = await t3kGet("/tones/" + id);
+        let models = (await t3kGet(`/models?tone_id=${id}&page_size=300` + (flow.format === "nam" ? "&architecture=2" : ""))).data || [];
+        if (!models.length && flow.format === "nam") models = (await t3kGet(`/models?tone_id=${id}&page_size=300&architecture=1`)).data || [];
+        t3kUrls = new Set(models.map((m) => m.model_url));
+        r = { ok: true, tone, models: models.map((m) => ({ id: m.id, name: m.name, size: m.size, url: m.model_url, arch: m.architecture_version })) };
+      }
+    } catch (err) { r = { ok: false, error: String(err.message || err) }; }
+  }
+  flow.finish(r);
+  return r;
+}
 const b64url = (b) => b.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 function t3kSelect(format) {
   const cfg = t3kConfig();
@@ -78,34 +120,20 @@ function t3kSelect(format) {
   if (format === "nam") q.set("architecture", "2");
   return new Promise((ok) => {
     const win = new BrowserWindow({ width: 1100, height: 820, title: "TONE3000", autoHideMenuBar: true, backgroundColor: "#111",
-      parent: BrowserWindow.getAllWindows()[0], webPreferences: { partition: "persist:tone3000" } });
+      parent: BrowserWindow.getAllWindows().find((w) => w.getTitle() === "fwsynth"), webPreferences: { partition: T3K_PARTITION } });
     let done = false;
-    const finish = (r) => { if (done) return; done = true; ok(r); if (!win.isDestroyed()) win.close(); };
-    const catchRedirect = async (e, url) => {
+    const finish = (r) => { if (done) return; done = true; t3kPending.delete(state); ok(r); if (!win.isDestroyed()) win.close(); };
+    t3kPending.set(state, { verifier, redirect, clientId: cfg.clientId, format, finish });
+    const catchRedirect = (e, url) => {
       if (!url.startsWith(redirect)) return;
       e.preventDefault();
-      const u = new URL(url), p = u.searchParams;
-      if (p.get("state") !== state) return finish({ ok: false, error: "state mismatch" });
-      if (p.get("error")) return finish({ ok: false, error: p.get("error") });
-      if (!p.get("code") || !p.get("tone_id")) return finish({ ok: false, error: "cancelled" });
-      try {
-        const tr = await fetch(T3K + "/oauth/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({ grant_type: "authorization_code", code: p.get("code"), code_verifier: verifier, redirect_uri: redirect, client_id: cfg.clientId }) });
-        const tok = await tr.json();
-        if (!tok.access_token) return finish({ ok: false, error: tok.error_description || tok.error || "sign-in failed" });
-        t3kToken = tok.access_token;
-        const id = p.get("tone_id");
-        const tone = await t3kGet("/tones/" + id);
-        let models = (await t3kGet(`/models?tone_id=${id}&page_size=300` + (format === "nam" ? "&architecture=2" : ""))).data || [];
-        if (!models.length && format === "nam") models = (await t3kGet(`/models?tone_id=${id}&page_size=300&architecture=1`)).data || [];
-        t3kUrls = new Set(models.map((m) => m.model_url));
-        finish({ ok: true, tone, models: models.map((m) => ({ id: m.id, name: m.name, size: m.size, url: m.model_url, arch: m.architecture_version })) });
-      } catch (err) { finish({ ok: false, error: String(err.message || err) }); }
+      t3kCallback(new URL(url).searchParams);
     };
     win.webContents.on("will-redirect", catchRedirect);
     win.webContents.on("will-navigate", catchRedirect);
-    win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: "deny" }; });
-    win.on("closed", () => finish({ ok: false, error: "cancelled" }));
+    // TONE3000's own pop-ups (a sign-in provider) stay in the app, in the same session
+    win.webContents.setWindowOpenHandler(() => ({ action: "allow", overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { partition: T3K_PARTITION } } }));
+    win.on("closed", () => setTimeout(() => finish({ ok: false, error: "cancelled" }), 1500)); // (a callback already on its way wins)
     win.loadURL(T3K + "/oauth/authorize?" + q);
   });
 }
@@ -167,6 +195,7 @@ Promise.all([single(), app.whenReady()]).then(async () => {
   // links out (a firmware's source) open in the system browser, never in the app's window
   const external = (url) => { if (/^https?:\/\//.test(url) && !url.startsWith(`http://127.0.0.1:${port}/`)) { shell.openExternal(url); return true; } return false; };
   app.on("web-contents-created", (_e, wc) => {
+    if (wc.session === session.fromPartition(T3K_PARTITION)) return; // TONE3000's sign-in navigates freely
     wc.setWindowOpenHandler(({ url }) => { external(url); return { action: "deny" }; });
     wc.on("will-navigate", (e, url) => { if (external(url)) e.preventDefault(); });
   });

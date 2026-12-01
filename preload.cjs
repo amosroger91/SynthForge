@@ -3,6 +3,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("fwsynthNative", {
   installCable: () => ipcRenderer.invoke("install-cable"),
+  copy: (text) => ipcRenderer.invoke("copy", text),
   // TONE3000: pick a tone in their browser (format "nam" or "ir"), then download one of its models
   t3kConfigured: () => ipcRenderer.invoke("t3k-configured"),
   t3kKey: () => ipcRenderer.invoke("t3k-key"),

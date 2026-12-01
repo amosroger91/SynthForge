@@ -203,7 +203,10 @@ export function initSound({ LS, hint, frame }) {
     });
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); dlg.querySelector(".save").click(); } });
     dlg.querySelector(".clear").addEventListener("click", () => save(""));
-    dlg.querySelector(".copy").addEventListener("click", () => navigator.clipboard.writeText(dlg.querySelector(".redirect").textContent));
+    dlg.querySelector(".copy").addEventListener("click", async (e) => {
+      await window.fwsynthNative.copy(dlg.querySelector(".redirect").textContent);
+      e.target.textContent = "Copied ✓"; setTimeout(() => { e.target.textContent = "Copy"; }, 1500);
+    });
     $("#t3kkeybtn").addEventListener("click", () => keyDialog());
     keyState();
   } else $("#t3kkeybtn").hidden = true;
