@@ -79,7 +79,7 @@ const mainPath = path.join(out, mainJs);
 let main = fs.readFileSync(mainPath, "utf8");
 const hookup = "node.connect(ac.destination);";
 if (!main.includes(hookup)) throw new Error(`"${hookup}" not found in ${mainJs}: fm1-emu changed, update prepare-fm1.mjs`);
-main = main.replace(hookup, `{ const fwsynthGain = ac.createGain(); fwsynthGain.gain.value = ${GAIN}; node.connect(fwsynthGain); fwsynthGain.connect(ac.destination); }`);
+main = main.replace(hookup, `{ const fwsynthGain = ac.createGain(); fwsynthGain.gain.value = ${GAIN}; node.connect(fwsynthGain); fwsynthGain.connect(ac.destination); window.fwsynthOut = fwsynthGain; }`);
 fs.writeFileSync(mainPath, main + BRIDGE);
 const css = fs.readdirSync(out).find((f) => /^style(\.[\w-]+)?\.css$/.test(f));
 if (css) fs.appendFileSync(path.join(out, css), CSS);

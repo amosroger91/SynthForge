@@ -7,6 +7,7 @@ import {
   KNOBS, CONTROLS, isKnob, defaultProfile, matchControl, bindingFrom, MODES, targetLabel, Relative, fm1KeyId,
 } from "./mapping.js";
 import { identify, suggest, voice, noteName, NOTE_NAMES } from "./chords.js";
+import { guessFromAbout, countSounding, learn as learnVoices, badge, limitOf } from "./voices.js";
 
 const $ = (s) => document.querySelector(s);
 const LS = {
@@ -87,6 +88,7 @@ function showInfo(info) {
 }
 function fillFirmwares({ options, value, info }) {
   showInfo(info);
+  setVoices(value, info);
   fwSel.replaceChildren();
   const groups = new Map();
   for (const o of options) {
@@ -349,6 +351,67 @@ function noteShown(n, on) {
   document.querySelector(`#keys [data-note="${n}"]`)?.classList.toggle("down", on);
   chosen = 0;
   updateChords();
+  overLimit();
+  if (mode === "fm1") listenSoon();
+}
+
+// ---------------------------------------------------------------- voices (Community mode)
+// MONO / POLY for the running firmware: its description's guess until fwsynth has heard it. While
+// two or more keys are held it listens to the firmware's output for each note's pitch; a held key
+// that stays silent shows the limit. Held keys past the limit turn red.
+let fwId = "", known = null, an = null, anOut = null, listenT = 0;
+function setVoices(id, info) {
+  if (id === fwId && known) return paintVoices();
+  fwId = id;
+  known = LS.get("voices." + id, null) || guessFromAbout(info?.about || "");
+  paintVoices();
+}
+function paintVoices() {
+  const b = badge(known);
+  for (const el of document.querySelectorAll(".vbadge")) {
+    el.textContent = b.text;
+    el.className = "vbadge " + b.cls;
+    el.title = b.title;
+  }
+  overLimit();
+}
+function overLimit() {
+  const over = mode === "fm1" && held.size > limitOf(known);
+  document.body.classList.toggle("over", over);
+  hint.textContent = over ? `${badge(known).text}: this firmware plays ${limitOf(known) === 1 ? "one note" : limitOf(known) + " notes"} at a time, so not every key you hold sounds.` : hint.textContent.includes("at a time") ? "" : hint.textContent;
+}
+function analyser() {
+  const out = frame.contentWindow?.fwsynthOut;
+  if (!out) return null;
+  if (out !== anOut) {
+    an = out.context.createAnalyser();
+    an.fftSize = 16384;
+    an.smoothingTimeConstant = 0.2;
+    out.connect(an);
+    anOut = out;
+  }
+  return an;
+}
+function listenSoon() {
+  clearTimeout(listenT);
+  if (held.size < 2) return;
+  // again every 400 ms while they're held: the notes take a moment to reach the output
+  const tick = () => { if (held.size >= 2 && mode === "fm1") { measureVoices(); listenT = setTimeout(tick, 400); } };
+  listenT = setTimeout(tick, 300);
+}
+function measureVoices() {
+  const a = analyser();
+  if (!a || held.size < 2) return { why: a ? "fewer than 2 keys" : "no audio output yet" };
+  const d = new Float32Array(a.frequencyBinCount);
+  a.getFloatFrequencyData(d);
+  const per = a.context.sampleRate / a.fftSize;
+  const levelAt = (f) => { const c = Math.round(f / per); let m = -200; for (let i = c - 2; i <= c + 2; i++) if (d[i] > m) m = d[i]; return m; };
+  const m = countSounding([...held], levelAt);
+  if (!m) return { why: "no pitch found", levels: [...held].map((n) => Math.round(levelAt(440 * 2 ** ((n - 69) / 12)))) };
+  known = learnVoices(known, m);
+  LS.set("voices." + fwId, known);
+  paintVoices();
+  return m;
 }
 
 // ---------------------------------------------------------------- chords (DX7 mode)
@@ -421,4 +484,4 @@ function renderEditor() {
 
 renderKeys();
 setMode(mode);
-window.fwsynth = { handle };                 // (the smoke test plays through this, as the MPK would)
+window.fwsynth = { handle, measureVoices };                 // (the smoke test plays through this, as the MPK would)

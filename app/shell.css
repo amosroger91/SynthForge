@@ -159,3 +159,17 @@ body.learning .pad, body.learning .knob { cursor: pointer; }
 .led.on.red i { background: var(--red); box-shadow: 0 0 8px var(--red); }
 
 @media (max-width: 1100px) { #stage { grid-template-columns: minmax(0, 1fr); } #side { width: 100%; max-width: 520px; justify-self: center; } }
+
+/* ---------------------------------------------------------------- voices badge, and keys past the limit */
+.vbadge { font-size: 12px; font-weight: 800; letter-spacing: .08em; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line);
+  color: var(--dim); background: var(--panel2); white-space: nowrap; cursor: help; transition: background .15s, box-shadow .15s; }
+.vbadge.mono { color: #111; background: #ffd166; border-color: #ffd166; }
+.vbadge.poly { color: #0c2a1f; background: var(--on); border-color: var(--on); }
+.voicesline { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
+.voicesline small { color: var(--dim); }
+body.over .vbadge { color: #fff; background: var(--red); border-color: var(--red); box-shadow: 0 0 16px var(--red); animation: throb .6s ease-in-out infinite alternate; }
+body.over .wk.down { background: linear-gradient(180deg, #ff9aa4, var(--red)); }
+body.over .bk.down { background: linear-gradient(180deg, #ff6b78, #a3121f); }
+body.over .mpk { box-shadow: 0 10px 30px #0008, 0 0 0 2px var(--red), 0 0 30px #ff4d5e55; }
+body.over #hint { color: var(--red); font-weight: 600; }
+@keyframes throb { to { box-shadow: 0 0 4px var(--red); } }

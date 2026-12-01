@@ -23,6 +23,7 @@
 <!-- Community: which firmware, and how the MPK plays it -->
 <div id="fwbar" class="fm1only">
   <label class="fwpick">Firmware <select id="fw"><option>loading the community firmwares…</option></select></label>
+  <span class="vbadge unknown">VOICES ?</span>
   <button id="open" title="run a firmware file from this computer (or drop it on the window)">Open .fwsc…</button>
   <input type="file" id="file" accept=".fwsc,.ufw,.bin" hidden>
   <label title="play the firmware's own keys instead of sending MIDI notes (for firmwares that ignore MIDI in)"><input type="checkbox" id="panelkeys"> Panel keys</label>
@@ -66,6 +67,7 @@
       <div class="eyebrow">Now playing</div>
       <h2 id="fwname">–</h2>
       <div id="fwby"></div>
+      <div class="voicesline"><span class="vbadge unknown">VOICES ?</span><small>hold 2+ keys: fwsynth listens for how many play</small></div>
       <p id="fwabout"></p>
       <div id="fwlinks"></div>
     </section>
