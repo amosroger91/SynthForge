@@ -4,6 +4,7 @@
 // too. A right-click on a knob or footswitch hands it to your controller: the next knob you turn or button
 // you hit plays it ("pb:<pedal>:<param>" / "pb:<pedal>:on" targets in the controls map).
 import { PEDALS, PEDAL_ORDER, defaults, toValue, toPos, format, newId } from "./pedals.js";
+import { ART } from "./pedal-art.js";
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -36,7 +37,16 @@ export function initBoard({ LS, say, get, set, onLearn, chain }) {
   function pedalEl(p) {
     const def = PEDALS[p.type];
     const box = el("div", "pedal" + (p.on ? " on" : ""));
-    box.dataset.id = p.id; box.draggable = true; box.style.setProperty("--c", def.color);
+    box.dataset.id = p.id; box.dataset.type = p.type; box.draggable = true;
+    // its inks: dark print on a light enclosure, light print on a dark one
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(def.color.slice(i, i + 2), 16) / 255);
+    const light = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.55;
+    box.style.setProperty("--c", def.color);
+    box.style.setProperty("--ink", light ? "#16171b" : "#f7f4ec");
+    box.style.setProperty("--glow", light ? `color-mix(in srgb, ${def.color} 30%, #000)` : `color-mix(in srgb, ${def.color} 30%, #fff)`);
+    box.classList.toggle("light", light);
+    for (const c of ["tl", "tr", "bl", "br"]) box.append(el("i", "screw " + c));
+    box.append(el("i", "jack in"), el("i", "jack out"));
     const head = el("header");
     head.append(el("b", null, nameOf(p)));
     const x = el("button", "x", "✕"); x.title = "remove this pedal";
@@ -44,11 +54,15 @@ export function initBoard({ LS, say, get, set, onLearn, chain }) {
     head.append(x);
     const knobs = el("div", "knobs");
     for (const k of def.knobs) knobs.append(knobEl(p, k));
+    const art = ART[p.type];
+    const face = el("div", "face");
+    if (art) { const g = el("div", "art"); g.innerHTML = art.svg; face.append(g, el("div", "model", art.model), el("div", "tagline", art.tag)); }
+    const led = el("span", "led");
     const foot = el("button", "foot"); foot.title = "on / off (right-click: play it from your controller)";
-    foot.append(el("span", "led"));
+    foot.append(el("span", "cap"));
     foot.addEventListener("click", () => toggle(p.id));
     foot.addEventListener("contextmenu", (e) => { e.preventDefault(); onLearn(`pb:${p.id}:on`, "pad", `${nameOf(p)} on/off`); });
-    box.append(head, knobs, foot);
+    box.append(head, knobs, face, led, foot);
     box.addEventListener("dragstart", (e) => { if (e.target !== box) return; e.dataTransfer.setData("text/pedal", p.id); e.dataTransfer.effectAllowed = "move"; box.classList.add("dragging"); });
     box.addEventListener("dragend", () => { box.classList.remove("dragging"); document.querySelectorAll(".pedal.dropbefore, .lane.dropend").forEach((n) => n.classList.remove("dropbefore", "dropend")); });
     return box;
