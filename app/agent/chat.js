@@ -14,10 +14,11 @@ const gb = (b) => (b / 2 ** 30).toFixed(1) + " GB";
 
 export function initAgent(api) {
   const nat = window.fwsynthNative?.agent;
-  const tools = makeTools(api);
+  const tools = makeTools({ ...api, onTones: (list, query, loaded) => toneCards(list, query, loaded) });
   // MCP clients (Claude Desktop, Claude Code...) reach the same tools through the main process
   window.fwsynthAgent = {
     tools: () => tools.schemas(),
+    showTones: (list, query, loaded) => toneCards(list, query, loaded), // (the check scripts)
     call: async (name, args, from) => {
       const r = await tools.call(name, args);
       if (from === "mcp") { logTool({ name, args }, r, "mcp"); api.say(`MCP: ${label({ name, args })}${r.error ? " – " + r.error : ""}`); }
@@ -43,7 +44,7 @@ export function initAgent(api) {
   let history = [], busy = null;
   const system = () => `${OVERVIEW}
 
-You are SynthForge's built-in assistant. You can see and change everything in the app through your tools: answer questions about what things are and do, and when the user asks for something (a sound, an effect, a change), do it with the tools rather than describing how. Look at get_state before changing a sound, make the change, then say in a sentence or two what you did (pedal names, key settings). For "give me a ... sound", combine the engine (DX7 patch edits or a firmware), pedals and amp/cab as fits; play_notes lets you audition it. Knob values are in real units (seconds, Hz, dB, 0..1 mix). Keep replies short and plain. The engine now: ${api.mode() === "fm1" ? "Community firmware (fm1)" : "DX7"}.`;
+You are SynthForge's built-in assistant. You can see and change everything in the app through your tools: answer questions about what things are and do, and when the user asks for something (a sound, an effect, a change), do it with the tools rather than describing how. Look at get_state before changing a sound, make the change, then say in a sentence or two what you did (pedal names, key settings). When the user names or describes an amp, a pedal capture or a cab, find it on TONE3000 (search_tone3000, then load_tone3000 the best match) instead of settling for a library tone that doesn't match. When they describe an instrument a Community firmware could be (a drum machine, a granular pad, an acid bass...), search_firmwares and set_firmware the best match; to play notes, use play_notes, play_sequence (melodies, riffs, progressions in time) or hold_notes / release_notes. For "give me a ... sound", combine the engine (DX7 patch edits or a firmware), pedals and amp/cab as fits; play_notes lets you audition it. Knob values are in real units (seconds, Hz, dB, 0..1 mix). Keep replies short and plain. The engine now: ${api.mode() === "fm1" ? "Community firmware (fm1)" : "DX7"}.`;
   const label = (c) => {
     const a = c.args || {};
     const what = a.type || a.id || a.name || a.firmware || a.mode || a.model || a.ir || a.section || a.topic || (a.notes ? a.notes.join(" ") : "") || (a.percent != null ? a.percent + "%" : "");
@@ -58,6 +59,26 @@ You are SynthForge's built-in assistant. You can see and change everything in th
     if (r?.error) chip.title = r.error;
     log.append(chip); log.scrollTop = log.scrollHeight;
     return (res) => { chip.className = "toolchip " + (res.error ? "err" : "ok"); if (res.error) { chip.title = res.error; chip.append(el("small", null, res.error)); } };
+  }
+  // tones from TONE3000, shown as TONE3000 asks: picture, gear, format, creator, their branding
+  function toneCards(list, query, loaded) {
+    const box = el("div", "t3kcards" + (loaded ? " loaded" : ""));
+    const head = el("div", "t3khead");
+    head.append(Object.assign(el("img"), { src: "t3k/tone3000.svg", alt: "TONE3000" }),
+      el("span", null, loaded ? "Loaded from TONE3000" : `${list.length} result${list.length === 1 ? "" : "s"}${query ? ` for “${query}”` : ""}`),
+      Object.assign(el("a", null, "Browse TONE3000 ↗"), { href: "https://www.tone3000.com", target: "_blank", rel: "noopener" }));
+    box.append(head);
+    for (const t of list) {
+      const a = Object.assign(el("a", "t3kcard"), { href: t.url, target: "_blank", rel: "noopener", title: t.description || t.title });
+      const by = el("span", "by");
+      if (t.avatar) by.append(Object.assign(el("img"), { src: t.avatar, alt: "" }));
+      by.append(document.createTextNode(t.by || "unknown"));
+      const info = el("div");
+      info.append(el("b", null, t.title), el("small", null, [t.gear, t.format === "ir" ? "IR" : "NAM", t.downloads != null ? t.downloads.toLocaleString() + " downloads" : ""].filter(Boolean).join(" · ")), by);
+      a.append(Object.assign(el("img", "art"), { src: t.image || "t3k/t3k.svg", alt: "", loading: "lazy" }), info);
+      box.append(a);
+    }
+    log.append(box); log.scrollTop = log.scrollHeight;
   }
   const setBusy = (on) => {
     sendBtn.textContent = on ? "Stop" : "Send"; sendBtn.classList.toggle("stop", !!on);

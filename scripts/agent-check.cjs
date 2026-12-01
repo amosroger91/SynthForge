@@ -81,6 +81,22 @@ app.on("browser-window-created", (_e, win) => win.webContents.once("did-finish-l
       await until(`document.querySelectorAll('#keys .down').length === 3`, 3000);
       await p; assert.equal(await js(`document.querySelectorAll('#keys .down').length`), 0);
     });
+    await check("play_sequence plays a riff in time; hold_notes and release_notes keep keys down", async () => {
+      const t0 = Date.now();
+      const p = js(`fwsynthAgent.call("play_sequence", { bpm: 240, steps: [{ notes: ["C4", "E4", "G4"], beats: 1 }, { notes: ["rest"], beats: 1 }, { notes: ["D4"] }, { notes: ["60"], beats: 2 }] })`);
+      await until(`document.querySelectorAll('#keys .down').length === 3`, 3000);
+      const r = await p;
+      assert.equal(r.result.played_steps, 4); assert.equal(r.result.seconds, 1.25);
+      assert.ok(Date.now() - t0 >= 1200, "it takes its time");
+      assert.equal(await js(`document.querySelectorAll('#keys .down').length`), 0);
+      assert.deepEqual((await call("hold_notes", { notes: ["A3", "E4"] })).holding, [57, 64]);
+      await sleep(300);
+      assert.equal(await js(`document.querySelectorAll('#keys .down').length`), 2);
+      assert.deepEqual((await call("release_notes", { notes: ["A3"] })).still_holding, [64]);
+      await call("release_notes", {});
+      assert.equal(await js(`document.querySelectorAll('#keys .down').length`), 0);
+      assert.match((await js(`fwsynthAgent.call("play_sequence", { steps: [{ notes: ["H9"] }] })`)).error, /isn't a note/);
+    });
     await check("controls: list them and press one", async () => {
       const c = await call("list_controls");
       assert.ok(c.some((x) => x.id === "preset:1"));
@@ -107,6 +123,18 @@ app.on("browser-window-created", (_e, win) => win.webContents.once("did-finish-l
       const r = await call("set_firmware", { firmware: other.name });
       assert.ok(r.running && r.running !== "–", JSON.stringify(r));
       assert.ok((await call("list_controls")).some((x) => x.id.startsWith("btn:")));
+    });
+    await check("search_firmwares finds firmwares by description; set_firmware loads a described one", async () => {
+      const s = await call("search_firmwares", { query: "a granular synth", limit: 5 });
+      assert.ok(s.firmwares.length > 0 && s.firmwares.length <= 5);
+      assert.ok(s.firmwares.every((f) => f.id && f.name && f.author && "about" in f));
+      assert.match(JSON.stringify(s.firmwares[0]).toLowerCase(), /granular/);
+      console.log("   granular ->", s.firmwares.slice(0, 3).map((f) => f.name).join(" | "));
+      const pick = s.firmwares.find((f) => !f.needs_your_own_file);
+      const r = await call("set_firmware", { firmware: pick.id });
+      assert.ok(r.running.startsWith(pick.name.split(" ")[0]), JSON.stringify(r) + " vs " + pick.name);
+      assert.equal((await call("search_firmwares", { query: "zzqx" })).total, 0);
+      assert.match((await js(`fwsynthAgent.call("set_firmware", { firmware: "zzqx" })`)).error, /No firmware like/);
     });
     await check("the MCP bridge: an MCP client lists and calls the tools", async () => {
       const mcp = spawn(process.execPath, [path.join(__dirname, "..", "mcp", "synthforge-mcp.cjs")],
@@ -147,6 +175,14 @@ app.on("browser-window-created", (_e, win) => win.webContents.once("did-finish-l
       const g = await js(`window.fwsynthNative.agent.gpu()`);
       console.log("   GPU:", g.gpu.name, g.gpu.vram.toFixed(1), "GB -> recommends", g.pick.id);
       assert.ok(g.pick.id.startsWith("qwen"));
+    });
+    await check("TONE3000 tools exist, and found tones show as cards with creator and TONE3000 branding", async () => {
+      const names = (await js(`fwsynthAgent.tools()`)).map((t) => t.name);
+      for (const n of ["search_tone3000", "load_tone3000"]) assert.ok(names.includes(n), n);
+      await js(`fwsynthAgent.showTones([{ id: 1733, title: "Fender Twin Reverb - Breakup", gear: "amp", format: "nam", by: "timr", downloads: 9499, url: "https://www.tone3000.com/tones/1733" },
+        { id: 6046, title: "1971 Fender Twin Reverb Oxford 12T6-10", gear: "cab", format: "ir", by: "dahmanmusic", downloads: 21991, url: "https://www.tone3000.com/tones/6046" }], "Fender Twin")`);
+      const t = await js(`document.querySelector('#aglog .t3kcards').innerText`);
+      assert.match(t, /2 results for “Fender Twin”/); assert.match(t, /Browse TONE3000/); assert.match(t, /timr/); assert.match(t, /cab · IR/);
     });
     win.moveTop(); await sleep(400);
     fs.writeFileSync("agent-check.png", (await wc.capturePage()).toPNG());

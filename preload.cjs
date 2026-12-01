@@ -10,6 +10,10 @@ contextBridge.exposeInMainWorld("fwsynthNative", {
   t3kSetKey: (key) => ipcRenderer.invoke("t3k-setkey", key),
   t3kSelect: (format) => ipcRenderer.invoke("t3k-select", format),
   t3kDownload: (url) => ipcRenderer.invoke("t3k-download", url),
+  t3kSearch: (o) => ipcRenderer.invoke("t3k-search", o),
+  t3kModels: (id) => ipcRenderer.invoke("t3k-models", id),
+  t3kSignIn: () => ipcRenderer.invoke("t3k-signin"),
+  t3kSignedIn: () => ipcRenderer.invoke("t3k-signedin"),
   // the assistant: its settings, the model call (keys stay in the main process), Ollama, the GPU
   agent: {
     config: () => ipcRenderer.invoke("agent-config"),

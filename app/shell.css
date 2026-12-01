@@ -633,6 +633,20 @@ body.agent-open.mode-dx7 #workspace { grid-template-columns: minmax(0, 1fr) clam
 #aginput:focus { outline: none; border-color: #9b7bff; box-shadow: 0 0 0 3px #7b5cff33; }
 #agsend { align-self: stretch; padding: 0 14px; border-radius: 10px; font-weight: 700; border: 0; color: #fff; background: linear-gradient(180deg, #8a6dff, #6a4ee0); }
 #agsend.stop { background: linear-gradient(180deg, #ff6b78, #d23b4a); }
+/* tones found on TONE3000 */
+.t3kcards { align-self: stretch; display: grid; gap: 6px; padding: 8px; border-radius: 11px; background: #ffffff07; border: 1px solid #ffffff12; }
+.t3kcards.loaded { border-color: #3ddc9744; background: #3ddc970a; }
+.t3khead { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--dim); }
+.t3khead img { height: 13px; opacity: .9; }
+.t3khead span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t3khead a { color: var(--learn); text-decoration: none; white-space: nowrap; }
+.t3kcard { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 9px; align-items: center; padding: 5px; border-radius: 8px; color: var(--text); text-decoration: none; }
+.t3kcard:hover { background: #ffffff0d; }
+.t3kcard .art { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; background: #0005; }
+.t3kcard b { display: block; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t3kcard small { display: block; color: var(--dim); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t3kcard .by { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: #cdb9ff; margin-top: 2px; }
+.t3kcard .by img { width: 14px; height: 14px; border-radius: 50%; }
 @media (max-width: 1000px) {
   body.agent-open #workspace, body.agent-open.mode-dx7 #workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) minmax(260px, 45%); }
 }

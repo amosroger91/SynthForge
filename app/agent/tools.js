@@ -16,17 +16,17 @@ const fail = (msg) => { const e = new Error(msg); e.tool = true; throw e; };
 export const OVERVIEW = `SynthForge is a desktop synthesizer. Signal path: an instrument (the synth engine, or an audio input) -> pedals before the amp -> amp model -> cab IR -> pedals after the cab -> master volume -> speakers ("Hear on") and optionally a virtual recording cable ("Send to").
 Engines (mode): "fm1" = Community firmwares: real firmwares for the FM-1 synth (from The Firmware Hub) running in an emulator, with their own little screen, buttons and encoders. "dx7" = a Yamaha DX7 emulation: 6-operator FM, 32 algorithms, patch banks (ROM1A etc.), every parameter editable.
 Two chains: "synth" (the engine) and "aux" (an audio input such as a guitar on an interface). Each chain has its own amp, cab and pedals.
-Amp = a Neural Amp Modeler (NAM) capture of a real amp; Cab = an impulse response (IR) of a speaker cabinet or room. Both come from the user's library (TONE3000 downloads or files). Drive = how hard the input hits the amp (dB); Mix = cab IR wet/dry.
+Amp = a Neural Amp Modeler (NAM) capture of a real amp; Cab = an impulse response (IR) of a speaker cabinet or room. Both come from the user's library (TONE3000 downloads or files), and the assistant can search TONE3000's catalog of community captures (search_tone3000) and load one (load_tone3000). Drive = how hard the input hits the amp (dB); Mix = cab IR wet/dry.
 Pedals (Tone.js effects): compressor, gate, overdrive, fuzz, bit crusher, auto-wah, auto-filter, chorus, phaser, tremolo, vibrato, delay, ping-pong delay, room reverb, hall reverb, EQ, pitch shift, stereo widener, limiter. Each has knobs in real units.
-Performance presets save everything (engine, firmware or patch, both chains, pedals, controller map); setlists order presets for a gig; Live mode is a full-screen view for stage use.
+Saved sounds (presets) keep everything (engine, firmware or patch, both chains, pedals, controller map): the assistant saves and recalls them (save_preset, load_preset). Live mode is a full-screen view for stage use that steps through them.
 Controls: every MIDI-bindable thing (firmware buttons and encoders, DX7 parameters, pedals, presets, master...). Any MIDI controller works; right-click a control to learn a binding.`;
 
 const HELP = {
   pedals: () => PEDAL_ORDER.map((t) => `${t} (${PEDALS[t].name}, "${ART[t]?.model || ""}"): ` + PEDALS[t].knobs.map(([k, l, lo, hi, d, u]) => `${k}/${l} ${lo}..${hi}${u ? " " + u : ""} (default ${d})`).join(", ")).join("\n"),
-  amp: () => "The amp is a NAM model (a neural capture of a real amp/pedal). Turn it on with set_amp, pick a model from list_tones. drive_db (-24..24) sets how hard the signal hits it: more drive = more distortion on high-gain captures. The cab is an IR (speaker cabinet or room). Without an amp model or IR in the library, they can't be turned on: the user loads them with Browse (TONE3000) or File… in the Amp & cab section.",
+  amp: () => "The amp is a NAM model (a neural capture of a real amp/pedal). Turn it on with set_amp, pick a model from list_tones. drive_db (-24..24) sets how hard the signal hits it: more drive = more distortion on high-gain captures. The cab is an IR (speaker cabinet or room). When the user describes an amp, pedal capture or cab (\"a Fender Twin\", \"a cranked Marshall\", \"a 4x12 Mesa cab\"), don't settle for whatever is in the library: search TONE3000 with search_tone3000 (kind amp / full_rig / pedal / cab; query = make, model and character, e.g. \"Marshall JCM800\") and load the best match with load_tone3000, which downloads it into the library and switches it on. Prefer captures whose title or makes match, with many downloads. Use a library tone only when it already matches what they asked for. Users can also load files with File… or pick a tone themselves with Browse.",
   dx7: () => "DX7: 6 operators (sine oscillators) combined by one of 32 algorithms. Carriers make sound, modulators change carriers' timbre. Per operator: volume/level 0-99 (output level), freqCoarse 0-31 (ratio; 0 = 0.5), freqFine 0-99, detune -7..7, rates[4] and levels[4] (the envelope: R1-R4 speeds 0-99, L1-L4 levels 0-99; L4 is the release level), velocitySens 0-7, pan -50..50, enabled. Voice: algorithm 1-32, feedback 0-7 (operator self-modulation: grit), lfoSpeed, lfoDelay, lfoPitchModDepth, lfoAmpModDepth (0-99), lfoWaveform 0-5, reverb 0-100, volume 0-100. Brighter = raise modulator levels; softer attack = lower R1 on carriers; longer release = lower R4.",
-  firmware: () => "Community firmwares run the FM-1 hardware's firmware in an emulator. Each firmware is a different instrument with its own controls shown on its screen; use list_controls for its buttons (btn:...) and encoders (enc:...), use_control to press or turn them. Panel keys / Mono / knob step are in the Firmware section. Refresh (refresh_engine) restarts a stuck firmware.",
-  presets: () => "Performance presets capture everything you hear. save_preset stores the current sound under a name; load_preset recalls one. Setlists (in the Performance section) put presets in song order.",
+  firmware: () => "Community firmwares run the FM-1 hardware's firmware in an emulator. Each firmware is a different instrument with its own controls shown on its screen. When the user describes an instrument or a sound a firmware could give (\"a granular pad\", \"a drum machine\", \"acid bass\"), search_firmwares finds the best matches and set_firmware loads one; use list_controls for its buttons (btn:...) and encoders (enc:...), use_control to press or turn them. Panel keys / Mono / knob step are in the Firmware section. Refresh (refresh_engine) restarts a stuck firmware.",
+  presets: () => "Presets (saved sounds) capture everything you hear. save_preset stores the current sound under a name; load_preset recalls one; list_presets shows them. Live mode steps through them on stage.",
   controls: () => "Controls lists every MIDI-bindable target. Ids: btn:N (firmware button), enc:N (firmware encoder), pot, step:N:±1, p:<param> (DX7 parameter), sel:N / mute:N (DX7 operator), preset:±1, bank:±1, panic, revert, g:master g:drive g:mix g:amp g:cab g:aux g:live g:perf:±1, pb:<pedalId>:<param|on>. Knobs take 0-127.",
 };
 
@@ -55,6 +55,22 @@ export function makeTools(api) {
   });
   const chainName = (c) => { const n = lc(c || sound.snapshot().edit); if (n !== "synth" && n !== "aux") fail('chain is "synth" or "aux"'); return n; };
   const lib = () => sound.library();
+  // TONE3000 calls (main process): the first one may need the user to sign in, once (it's kept)
+  async function t3k(f) {
+    const n = window.fwsynthNative;
+    if (!n?.t3kSearch) fail("TONE3000 needs the SynthForge desktop app.");
+    let r = await f(n);
+    if (r.error === "signin") {
+      api.say("Sign in to TONE3000 in the window that opened, so the assistant can search and download tones…");
+      const s = await n.t3kSignIn();
+      if (!s.ok) fail(s.error === "cancelled" ? "The TONE3000 sign-in window was closed. The user needs to sign in once (a free account) before tones can be searched and loaded; ask them to try again."
+        : "TONE3000 sign-in: " + s.error);
+      r = await f(n);
+    }
+    if (r.error === "nokey") fail("TONE3000 isn't set up in this app yet: the user adds their TONE3000 key (the publishable key from tone3000.com/api) with the TONE3000 key button in Amp & cab.");
+    if (!r.ok) fail(r.error === "signin" ? "TONE3000 didn't accept the sign-in: ask the user to try again." : r.error);
+    return r;
+  }
   const toneName = (kind, id) => lib()[kind].find((t) => t.id === id)?.name || null;
   async function edit(chain, f) {
     const s = sound.snapshot(), c = chainName(chain);
@@ -84,6 +100,25 @@ export function makeTools(api) {
         rates: o.rates, levels: o.levels, velocitySens: o.velocitySens, pan: o.pan, oscMode: o.oscMode })) };
   };
   const NOTE = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
+  const held = new Set(); // keys held down by hold_notes
+  // the Community firmware catalog (names, authors, what each one is), and finding one by words
+  let fwCat = null;
+  const catalog = async () => (fwCat ||= fetch("fm1/firmwares.json").then((r) => r.json()).then((j) => j.firmwares || []).catch(() => { fwCat = null; fail("The firmware catalog couldn't be read."); }));
+  const STOP = new Set(["a", "an", "the", "and", "or", "of", "for", "with", "to", "in", "on", "me", "i", "want", "some", "something", "like", "sound", "sounds", "firmware", "synth", "please", "load", "give", "that", "is", "it", "my"]);
+  const terms = (s) => lc(s).split(/[^a-z0-9#]+/).filter((w) => w && !STOP.has(w));
+  function rankFirmwares(all, query, strict) {
+    const want = terms(query); if (!want.length) return [];
+    return all.map((f) => {
+      const name = lc(f.name + " " + f.id), by = lc(f.author), about = lc(f.about);
+      let score = 0, hits = 0;
+      for (const w of want) {
+        const s = (name.includes(w) ? 4 : 0) + (by.includes(w) ? 3 : 0) + (new RegExp("\\b" + w.replace(/[#]/g, "\\$&")).test(about) ? 1 : 0);
+        score += s; if (s) hits++;
+      }
+      return { f, score: score + hits * 2, hits };
+    }).filter((x) => x.hits && (!strict || x.hits >= Math.ceil(want.length / 2))).sort((a, b) => b.score - a.score);
+  }
+  const fwOut = (f) => ({ id: f.id, name: f.name, version: f.version || undefined, author: f.author, about: (f.about || "").slice(0, 300), license: f.license, needs_your_own_file: f.byo || undefined });
   const midi = (n) => {
     if (Number.isFinite(+n)) return Math.min(127, Math.max(0, Math.round(+n)));
     const m = /^([a-g])([#b]?)(-?\d)$/i.exec(String(n).trim()); if (!m) fail(`"${n}" isn't a note (use C4, F#3, Bb2 or a MIDI number)`);
@@ -151,8 +186,8 @@ export function makeTools(api) {
     { name: "set_amp", description: "The amp model: on/off, which model (name or id from list_tones), and drive in dB (-24..24).",
       parameters: S({ on: { type: "boolean" }, model: { type: "string" }, drive_db: { type: "number" }, chain: chainProp }),
       run: ({ on, model, drive_db, chain }) => edit(chain, (c) => {
-        if (model) { const t = lib().nam.find((x) => x.id === model || lc(x.name).includes(lc(model))); if (!t) fail(`No amp model "${model}" in the library: ${lib().nam.map((x) => x.name).join(", ") || "(empty: the user adds them with Browse or File… in Amp & cab)"}`); c.nam = t.id; }
-        if (on) { if (!c.nam && !lib().nam[0]) fail("There's no amp model in the library yet: the user loads one with Browse (TONE3000) or File… in the Amp & cab section."); c.nam ||= lib().nam[0].id; }
+        if (model) { const t = lib().nam.find((x) => x.id === model || lc(x.name).includes(lc(model))); if (!t) fail(`No amp model "${model}" in the library: ${lib().nam.map((x) => x.name).join(", ") || "(empty)"}. To get one, search TONE3000 (search_tone3000) and load it (load_tone3000).`); c.nam = t.id; }
+        if (on) { if (!c.nam && !lib().nam[0]) fail("There's no amp model in the library yet: search TONE3000 (search_tone3000) and load one (load_tone3000)."); c.nam ||= lib().nam[0].id; }
         if (on != null) c.namOn = !!on;
         if (drive_db != null) c.drive = Math.round(Math.min(24, Math.max(-24, +drive_db)));
         return chainOut(c).amp;
@@ -160,12 +195,60 @@ export function makeTools(api) {
     { name: "set_cab", description: "The cab / room IR: on/off, which IR (name or id from list_tones), and mix percent (0..100).",
       parameters: S({ on: { type: "boolean" }, ir: { type: "string" }, mix_percent: { type: "number" }, chain: chainProp }),
       run: ({ on, ir, mix_percent, chain }) => edit(chain, (c) => {
-        if (ir) { const t = lib().ir.find((x) => x.id === ir || lc(x.name).includes(lc(ir))); if (!t) fail(`No IR "${ir}" in the library: ${lib().ir.map((x) => x.name).join(", ") || "(empty)"}`); c.ir = t.id; }
-        if (on) { if (!c.ir && !lib().ir[0]) fail("There's no IR in the library yet: the user loads one with Browse (TONE3000) or File… in the Amp & cab section."); c.ir ||= lib().ir[0].id; }
+        if (ir) { const t = lib().ir.find((x) => x.id === ir || lc(x.name).includes(lc(ir))); if (!t) fail(`No IR "${ir}" in the library: ${lib().ir.map((x) => x.name).join(", ") || "(empty)"}. To get one, search TONE3000 (search_tone3000, kind cab) and load it (load_tone3000).`); c.ir = t.id; }
+        if (on) { if (!c.ir && !lib().ir[0]) fail("There's no IR in the library yet: search TONE3000 (search_tone3000, kind cab) and load one (load_tone3000)."); c.ir ||= lib().ir[0].id; }
         if (on != null) c.irOn = !!on;
         if (mix_percent != null) c.mix = Math.round(Math.min(100, Math.max(0, +mix_percent)));
         return chainOut(c).cab;
       }) },
+    { name: "search_tone3000", description: "Searches TONE3000's catalog of community amp, pedal and full-rig captures (NAM) and cab/room IRs. Use it when the user describes gear or a sound they want from an amp or cab; then load_tone3000 the best match. The first use may ask the user to sign in to TONE3000 once.",
+      parameters: S({ query: { type: "string", description: "make, model and character, e.g. \"Fender Deluxe Reverb clean\", \"Mesa 4x12 V30\"" },
+        kind: { type: "string", enum: ["amp", "full_rig", "pedal", "cab", "any"], description: "amp = amp head capture; full_rig = amp with its cab; pedal = a drive/fuzz pedal capture; cab = a cabinet or room IR" },
+        sort: { type: "string", enum: ["best-match", "downloads-all-time", "trending", "newest"] }, limit: { type: "number", description: "1..25, default 8" } }, ["query"]),
+      run: async ({ query, kind = "amp", sort, limit }) => {
+        const k = lc(kind).replace(/[\s-]/g, "_");
+        const o = { query, sort, limit: limit || 8, format: k === "cab" ? "ir" : "nam",
+          gears: { amp: ["amp"], full_rig: ["amp-cab"], pedal: ["pedal"], cab: [], any: [] }[k] ?? ["amp"] };
+        const r = await t3k((n) => n.t3kSearch(o));
+        if (!r.tones.length) return { total: 0, tones: [], note: "Nothing found: try fewer or different words (just the make and model), or another kind." };
+        api.onTones?.(r.tones, query);
+        return { total: r.total, tones: r.tones.map((t) => ({ tone_id: t.id, title: t.title, gear: t.gear, format: t.format, by: t.by, makes: t.makes, tags: t.tags.slice(0, 6),
+          downloads: t.downloads, favorites: t.favorites, models: t.models, description: t.description || undefined })) };
+      } },
+    { name: "load_tone3000", description: "Downloads a tone from TONE3000 (tone_id from search_tone3000) into the library and switches it on: a NAM capture becomes the amp, an IR the cab. A tone can hold several models (gain settings, mic positions...): pick one with model, else the first full-size one is used; the result lists the others.",
+      parameters: S({ tone_id: { type: "number" }, model: { type: "string", description: "part of a model's name, from other_models" }, chain: chainProp }, ["tone_id"]),
+      run: async ({ tone_id, model, chain }) => {
+        const r = await t3k((n) => n.t3kModels(tone_id));
+        const { tone, models } = r, kind = tone.format === "ir" ? "ir" : "nam";
+        if (!models.length) fail(`"${tone.title}" has no ${kind === "nam" ? "NAM models" : "IRs"} SynthForge can play: pick another tone.`);
+        // a model by its words ("sm57 cap edge", "JCM800 2203 Modified"), else the first full-size one
+        const words = (s) => lc(s).split(/[^a-z0-9#]+/).filter(Boolean);
+        const few = (list) => list.slice(0, 25).map((x) => x.name).join(", ") + (list.length > 25 ? ` … and ${list.length - 25} more` : "");
+        let m = null;
+        if (model) {
+          const want = words(model);
+          const scored = models.map((x) => { const have = new Set(words(x.name)); return { x, n: want.filter((w) => have.has(w) || [...have].some((h) => h.includes(w))).length }; });
+          const best = Math.max(...scored.map((s) => s.n));
+          if (best < Math.ceil(want.length / 2)) fail(`"${tone.title}" has no model like "${model}". Its models: ${few(models)}`);
+          m = scored.find((s) => s.n === best).x;
+        }
+        m ||= models.find((x) => x.size === "standard") || models[0];
+        const id = "t3k:" + m.id;
+        if (!lib()[kind].some((t) => t.id === id)) {
+          api.say(`Downloading ${m.name} from TONE3000…`);
+          const d = await window.fwsynthNative.t3kDownload(m.url);
+          if (!d.ok) fail("TONE3000: " + d.error);
+          const data = kind === "nam" ? new TextDecoder().decode(d.data) : d.data.buffer.slice(d.data.byteOffset, d.data.byteOffset + d.data.byteLength);
+          const name = models.length > 1 && m.name !== tone.title ? `${tone.title} · ${m.name}` : tone.title;
+          const meta = { title: tone.title, user: tone.by, avatar: tone.avatar, image: tone.image, license: tone.license, gear: tone.gear, url: tone.url, toneId: tone.id };
+          await sound.importTone({ id, kind, name, data, meta });
+        }
+        const out = await edit(chain, (c) => { c[kind] = id; c[kind + "On"] = true; return chainOut(c); });
+        api.onTones?.([tone], null, true);
+        api.say(`${kind === "nam" ? "Amp model" : "IR"} from TONE3000: ${toneName(kind, id)} by ${tone.by}`);
+        return { loaded: toneName(kind, id), as: kind === "nam" ? "amp" : "cab", by: tone.by, license: tone.license, url: tone.url,
+          [kind === "nam" ? "amp" : "cab"]: kind === "nam" ? out.amp : out.cab, other_models: few(models.filter((x) => x !== m)) };
+      } },
     { name: "set_master", description: "Master volume, 0..150 percent (100 = unity).",
       parameters: S({ percent: { type: "number" } }, ["percent"]),
       run: async ({ percent }) => { const s = sound.snapshot(); s.master = Math.round(Math.min(150, Math.max(0, +percent))); await sound.restore(s); return { master_percent: s.master }; } },
@@ -185,15 +268,29 @@ export function makeTools(api) {
         if (api.mode() !== mode) { await api.setMode(mode); await until(() => mode === "dx7" ? !!api.frame.contentWindow?.fwsynthDx7?.snapshot() : $("#lcdnote").textContent === "", 25000); }
         return { mode: api.mode() };
       } },
-    { name: "list_firmwares", description: "The Community firmwares that can be loaded (Community mode), with which one is running.",
+    { name: "search_firmwares", description: "Finds Community firmwares (hundreds of instruments for the FM-1: FM synths, samplers, drum machines, granular, wavetable, sequencers...) by what the user describes, a name or an author, ranked by how well they match, with what each one is. Then set_firmware loads one.",
+      parameters: S({ query: { type: "string", description: "what they want, e.g. \"granular pad\", \"drum machine\", \"303 acid bass\", \"hugelton\"" }, limit: { type: "number", description: "1..20, default 8" } }, ["query"]),
+      run: async ({ query, limit = 8 }) => {
+        const all = await catalog(), ranked = rankFirmwares(all, query).slice(0, Math.min(20, Math.max(1, limit | 0 || 8)));
+        if (!ranked.length) return { total: 0, firmwares: [], note: "Nothing matched: try other words (an instrument type, a sound, an author), or list_firmwares for every name." };
+        return { total: ranked.length, running: $("#fwname").textContent, firmwares: ranked.map(({ f }) => fwOut(f)) };
+      } },
+    { name: "list_firmwares", description: "Every Community firmware's id and name (there are hundreds), with which one is running. search_firmwares finds them by description.",
       parameters: S({}),
-      run: () => ({ running: $("#fwname").textContent, firmwares: [...$("#fw").options].map((o) => ({ id: o.value, name: o.text, group: o.parentElement.label || undefined })) }) },
-    { name: "set_firmware", description: "Loads a Community firmware by name or id (switches to Community mode if needed). Waits until it's running.",
+      run: () => ({ running: $("#fwname").textContent, firmwares: [...$("#fw").options].map((o) => ({ id: o.value, name: o.text })) }) },
+    { name: "set_firmware", description: "Loads a Community firmware by id or name (a loose name works: the best match is loaded), switching to Community mode if needed. Waits until it's running and says what it is.",
       parameters: S({ firmware: { type: "string" } }, ["firmware"]),
       run: async ({ firmware }) => {
         if (api.mode() !== "fm1") { await api.setMode("fm1"); await until(() => $("#fw").options.length > 1, 25000); }
-        const opts = [...$("#fw").options], o = opts.find((x) => x.value === firmware) || opts.find((x) => lc(x.text) === lc(firmware)) || opts.find((x) => lc(x.text).includes(lc(firmware)));
-        if (!o) fail(`No firmware "${firmware}". list_firmwares shows them.`);
+        const opts = [...$("#fw").options];
+        let o = opts.find((x) => x.value === firmware) || opts.find((x) => lc(x.text) === lc(firmware)) || opts.find((x) => lc(x.text).includes(lc(firmware)));
+        if (!o) { // by its words, across names, authors and descriptions
+          const best = rankFirmwares(await catalog(), firmware, true)[0];
+          o = best && opts.find((x) => x.value === best.f.id);
+        }
+        if (!o) fail(`No firmware like "${firmware}". search_firmwares finds them by description.`);
+        const f = (await catalog()).find((x) => x.id === o.value);
+        if (f?.byo) fail(`${f.name} needs the user's own copy of the file (SynthForge can't download it): ${f.about.slice(0, 200)}`);
         if ($("#fw").value !== o.value) { $("#fw").value = o.value; $("#fw").dispatchEvent(new Event("change")); await sleep(300); await until(() => $("#lcdnote").textContent === "", 25000); }
         return { running: $("#fwname").textContent, author: $("#fwby").textContent, about: $("#fwabout").textContent };
       } },
@@ -257,24 +354,64 @@ export function makeTools(api) {
         else for (const n of ns) { on(n); await sleep(dur); off(n); await sleep(40); }
         return { played: ns };
       } },
-    { name: "list_presets", description: "The saved performance presets, and which is loaded.",
+    { name: "play_sequence", description: "Plays a melody, riff or chord progression in time on the synth's keyboard: each step is a note, a chord or a rest lasting some beats. A chord step lists all its notes (Am = A3 C4 E4, F = F3 A3 C4, C = C4 E4 G4, G = G3 B3 D4). Up to 64 steps and 60 seconds.",
+      parameters: S({ steps: { type: "array", description: "in order, e.g. [{\"notes\":[\"C4\",\"E4\",\"G4\"],\"beats\":2},{\"notes\":[\"rest\"],\"beats\":1},{\"notes\":[\"D4\"],\"beats\":0.5}]",
+          items: { type: "object", properties: { notes: { type: "array", items: { type: "string" }, description: "note names or MIDI numbers as text; [\"rest\"] for silence" },
+            beats: { type: "number", description: "length in beats, default 1" }, velocity: { type: "integer", description: "1-127" } }, required: ["notes"] } },
+        bpm: { type: "number", description: "tempo, default 120" }, velocity: { type: "integer", description: "1-127, default 96" },
+        gate: { type: "number", description: "how much of each step the notes sound, 0.1..1 (1 = legato), default 0.9" } }, ["steps"]),
+      run: async ({ steps, bpm = 120, velocity = 96, gate = 0.9 }) => {
+        if (typeof steps === "string") { try { steps = JSON.parse(steps); } catch { fail("steps must be a list like [{\"notes\":[\"C4\"],\"beats\":1}]"); } }
+        if (!Array.isArray(steps) || !steps.length) fail("steps is a list of {notes, beats}");
+        const beat = 60000 / Math.min(300, Math.max(20, +bpm || 120)), g = Math.min(1, Math.max(0.1, +gate || 0.9));
+        const plan = steps.slice(0, 64).map((s) => {
+          const list = (Array.isArray(s?.notes) ? s.notes : typeof s === "string" ? s.split(/[\s+,]+/) : [s?.notes]).filter((n) => n != null && n !== "");
+          const rest = !list.length || list.every((n) => /^(rest|r|-)$/i.test(String(n)));
+          return { notes: rest ? [] : list.slice(0, 10).map(midi), ms: Math.max(30, (+s?.beats || 1) * beat), vel: Math.min(127, Math.max(1, s?.velocity ?? velocity)) };
+        });
+        if (plan.reduce((t, s) => t + s.ms, 0) > 60000) fail("That's longer than 60 seconds: use fewer steps or a faster bpm.");
+        for (const s of plan) {
+          s.notes.forEach((n) => api.handle([0x90, n, s.vel], "Assistant"));
+          await sleep(s.ms * (s.notes.length ? g : 1));
+          s.notes.forEach((n) => api.handle([0x80, n, 0], "Assistant"));
+          if (s.notes.length && g < 1) await sleep(s.ms * (1 - g));
+        }
+        return { played_steps: plan.length, seconds: +(plan.reduce((t, s) => t + s.ms, 0) / 1000).toFixed(2) };
+      } },
+    { name: "hold_notes", description: "Presses keys and keeps them down (a drone, a pad, a held chord) until release_notes; sustain: true also presses the sustain pedal.",
+      parameters: S({ notes: { type: "array", items: { type: "string" } }, velocity: { type: "integer", description: "1-127, default 96" }, sustain: { type: "boolean" } }),
+      run: ({ notes = [], velocity = 96, sustain }) => {
+        const ns = notes.slice(0, 16).map(midi), vel = Math.min(127, Math.max(1, velocity));
+        ns.forEach((n) => { api.handle([0x90, n, vel], "Assistant"); held.add(n); });
+        if (sustain != null) api.handle([0xB0, 64, sustain ? 127 : 0], "Assistant");
+        return { holding: [...held], sustain: sustain ?? undefined };
+      } },
+    { name: "release_notes", description: "Lets go of keys held with hold_notes: the ones named, or all of them (and the sustain pedal) when none are named.",
+      parameters: S({ notes: { type: "array", items: { type: "string" } } }),
+      run: ({ notes }) => {
+        const ns = notes?.length ? notes.map(midi) : [...held];
+        ns.forEach((n) => { api.handle([0x80, n, 0], "Assistant"); held.delete(n); });
+        if (!notes?.length) api.handle([0xB0, 64, 0], "Assistant");
+        return { released: ns, still_holding: [...held] };
+      } },
+    { name: "list_presets", description: "The saved sounds (presets), and which is loaded.",
       parameters: S({}), run: () => ({ current: perf.list().find((p) => p.id === perf.current())?.name || null, presets: perf.list().map((p) => p.name) }) },
-    { name: "load_preset", description: "Loads a performance preset by name (everything: engine, sound, pedals, controls).",
+    { name: "load_preset", description: "Loads a saved sound (preset) by name (everything: engine, sound, pedals, controls).",
       parameters: S({ name: { type: "string" } }, ["name"]),
       run: async ({ name }) => {
         const p = perf.list().find((x) => lc(x.name) === lc(name)) || perf.list().find((x) => lc(x.name).includes(lc(name)));
         if (!p) fail(`No preset "${name}": ${perf.list().map((x) => x.name).join(", ") || "none saved yet"}`);
         await perf.load(p.id, "from the assistant"); return { loaded: p.name };
       } },
-    { name: "save_preset", description: "Saves everything you hear now as a performance preset (a new one, or over the one with that name).",
+    { name: "save_preset", description: "Saves everything you hear now as a preset (a new one, or over the one with that name).",
       parameters: S({ name: { type: "string" } }, ["name"]),
       run: ({ name }) => { if (!lc(name)) fail("Give the preset a name."); return { saved: perf.saveAs(name).name }; } },
     { name: "notes_off", description: "Releases every note and the sustain pedal (stops stuck notes).",
-      parameters: S({}), run: () => { api.allNotesOff(); return { done: true }; } },
+      parameters: S({}), run: () => { api.allNotesOff(); held.clear(); return { done: true }; } },
     { name: "refresh_engine", description: "Restarts the engine: for a stuck firmware (the same firmware comes back) or a DX7 that stopped (its edits are kept).",
       parameters: S({}), run: async () => { await api.refresh(); return { done: true, mode: api.mode() }; } },
-    { name: "show_section", description: "Opens or folds a section of the app's window so the user sees it: performance, firmware, engine (the DX7 editor), amp (Amp & cab), board (Pedalboard), controls.",
-      parameters: S({ section: { type: "string", enum: ["perf", "fw", "engine", "amp", "board", "controls"] }, open: { type: "boolean" } }, ["section"]),
+    { name: "show_section", description: "Opens or folds a section of the app's window so the user sees it: fw (Firmware), engine (the DX7 editor), amp (Amp & cab), board (Pedalboard), controls.",
+      parameters: S({ section: { type: "string", enum: ["fw", "engine", "amp", "board", "controls"] }, open: { type: "boolean" } }, ["section"]),
       run: ({ section, open = true }) => { setOpen(section, open, { reveal: open }); return { section, open }; } },
   ];
   const byName = new Map(tools.map((t) => [t.name, t]));
