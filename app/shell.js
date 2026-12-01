@@ -6,6 +6,7 @@
 import {
   KNOBS, CONTROLS, isKnob, defaultProfile, matchControl, bindingFrom, MODES, targetLabel, Relative, fm1KeyId,
 } from "./mapping.js";
+import { identify, suggest, voice, noteName, NOTE_NAMES } from "./chords.js";
 
 const $ = (s) => document.querySelector(s);
 const LS = {
@@ -45,6 +46,7 @@ function setMode(m) {
   document.body.classList.toggle("mode-dx7", m === "dx7");
   renderMpk();
   renderEditor();
+  updateChords();
   load();
 }
 for (const b of document.querySelectorAll("#modes button")) b.addEventListener("click", () => mode !== b.dataset.mode && setMode(b.dataset.mode));
@@ -319,6 +321,7 @@ function renderKeys() {
     if (held.has(n)) el.classList.add("down");
     box.append(el);
   }
+  applyGhosts();
   const shift = (base - 48) / 12;
   $("#octdn").classList.toggle("lit", shift < 0);
   $("#octup").classList.toggle("lit", shift > 0);
@@ -333,6 +336,55 @@ function noteShown(n, on) {
     return renderKeys();
   }
   document.querySelector(`#keys [data-note="${n}"]`)?.classList.toggle("down", on);
+  chosen = 0;
+  updateChords();
+}
+
+// ---------------------------------------------------------------- chords (DX7 mode)
+// The chord the held keys make, and the chords they could become: the first (or the one the
+// pointer is on) shows its missing notes on the drawing in blue, above the lowest key held.
+let chosen = 0, ghosts = [];
+function updateChords() {
+  const name = $("#chordname"), box = $("#chordsugg");
+  const notes = [...held];
+  if (mode !== "dx7" || !notes.length) {
+    name.className = "idle";
+    name.textContent = "Play some keys: the chord shows here, and the keys that would make one light up blue.";
+    box.replaceChildren();
+    ghosts = [];
+    return applyGhosts();
+  }
+  const c = identify(notes);
+  name.className = "";
+  name.textContent = c ? c.name : notes.length === 1 ? noteName(notes[0])
+    : [...new Set(notes.sort((a, b) => a - b).map((n) => NOTE_NAMES[n % 12]))].join(" ");
+  const s = suggest(notes, 6);
+  if (chosen >= s.length) chosen = 0;
+  box.replaceChildren(...s.map((x, i) => {
+    const chip = document.createElement("span");
+    chip.className = "chip" + (i === chosen ? " sel" : "");
+    chip.innerHTML = `<b></b><span></span>`;
+    chip.querySelector("b").textContent = x.name;
+    chip.querySelector("span").textContent = "+ " + x.missing.map((p) => NOTE_NAMES[p]).join(" ");
+    chip.addEventListener("pointerenter", () => { chosen = i; updateChords(); });
+    return chip;
+  }));
+  ghosts = s.length ? voice(notes, s[chosen].missing) : [];
+  applyGhosts();
+}
+function applyGhosts() {
+  for (const el of document.querySelectorAll("#keys .ghost")) {
+    el.classList.remove("ghost");
+    const n = Number(el.dataset.note);
+    if (el.classList.contains("wk")) el.textContent = n % 12 === 0 ? "C" + (n / 12 - 1) : "";
+  }
+  for (const n of ghosts) {
+    const el = document.querySelector(`#keys [data-note="${n}"]`);
+    if (!el || held.has(n)) continue;
+    el.classList.add("ghost");
+    el.dataset.label = NOTE_NAMES[n % 12];
+    if (el.classList.contains("wk")) el.textContent = NOTE_NAMES[n % 12];
+  }
 }
 
 // ---------------------------------------------------------------- map editor

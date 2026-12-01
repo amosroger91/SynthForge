@@ -31,6 +31,14 @@ app.on("browser-window-created", (_e, win) => {
       await midi(0x99, 38, 100);                   // pad A3: edit OP3
       await sleep(800);
       console.log("after: ", await text("#hint"));
+      // chords: C4 and E4 held -> suggestions with the missing keys in blue; add G4 -> "C"
+      await midi(0x90, 64, 100);
+      await sleep(200);
+      console.log("C+E: name", JSON.stringify(await text("#chordname")), "· suggestions", await js(`[...document.querySelectorAll(".chip")].map((c) => c.textContent).join(", ")`),
+        "· blue keys", await js(`[...document.querySelectorAll("#keys .ghost")].map((k) => k.dataset.note).join(",")`));
+      await midi(0x90, 67, 100);
+      await sleep(200);
+      console.log("C+E+G: name", JSON.stringify(await text("#chordname")), "· suggestions", await js(`[...document.querySelectorAll(".chip")].map((c) => c.textContent).join(", ")`));
     } else {
       await sleep(8000);                           // it starts on its own
       console.log("started:", await text("#emustatus"));

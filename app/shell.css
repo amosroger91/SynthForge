@@ -27,11 +27,26 @@ header .spacer { flex: 1; }
 /* the engine: the DX7 page in view; the firmware page rendered (so it keeps drawing) but out of sight */
 #engine { border: 0; width: 100%; height: 52vh; display: block; background: #0d0e11; border-bottom: 1px solid var(--line); }
 body.mode-fm1 #engine { position: fixed; left: 0; top: 0; width: 1280px; height: 900px; opacity: 0; pointer-events: none; z-index: -1; }
-body.mode-dx7 .fm1only { display: none !important; }
+body.mode-dx7 .fm1only, body.mode-fm1 .dx7only { display: none !important; }
+
+/* ---------------------------------------------------------------- chords (DX7 mode) */
+#chords { width: 100%; max-width: 760px; display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: center;
+  min-height: 46px; }
+#chordname { font-size: 26px; font-weight: 700; color: var(--accent); min-width: 5ch; letter-spacing: .02em; }
+#chordname.idle { font-size: 13px; font-weight: 400; color: var(--dim); }
+#chordsugg { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { background: var(--panel2); border: 1px solid var(--line); border-radius: 16px; padding: 3px 10px; cursor: default; }
+.chip b { color: var(--text); }
+.chip span { color: var(--dim); font-size: 11px; margin-left: 4px; }
+.chip.sel { border-color: var(--learn); }
+.chip.sel span { color: var(--learn); }
+.wk.ghost { background: linear-gradient(180deg, #e9f7fd, #9fdcf2); color: #0b5d78; font-weight: 700; }
+.bk.ghost { background: linear-gradient(180deg, #4cc9f0, #1d6f8a); }
+.bk.ghost::after { content: attr(data-label); position: absolute; bottom: 3px; left: 0; right: 0; text-align: center; font-size: 8px; color: #fff; }
 
 #stage { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px; padding: 18px; overflow: auto; align-items: start; }
 body.mode-dx7 #stage { grid-template-columns: minmax(0, 1fr); padding: 8px 18px; }
-body.mode-dx7 #engine { height: 48vh; }
+body.mode-dx7 #engine { height: 42vh; }
 body.mode-dx7 .mpk { max-width: 760px; --u: clamp(7px, .75vw, 10px); }
 #mpkwrap { min-width: 0; display: grid; gap: 10px; justify-items: center; }
 #hint { min-height: 18px; color: var(--learn); }
