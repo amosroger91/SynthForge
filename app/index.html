@@ -49,8 +49,23 @@
     <button class="del" title="remove this IR from your list">✕</button>
   </div>
   <a class="powered" href="https://www.tone3000.com" target="_blank" rel="noopener" title="NAM amp models and IRs from TONE3000">Powered by <img src="t3k/tone3000.svg" alt="TONE3000"></a>
+  <button id="t3kkeybtn" class="keybtn" title="the TONE3000 API key fwsynth uses to open their library">🔑 TONE3000 key</button>
   <input type="file" id="fxfile" hidden>
 </div>
+<dialog id="t3kkey">
+  <form method="dialog">
+    <h3><img src="t3k/tone3000.svg" alt="TONE3000"> API key</h3>
+    <p>Browse opens TONE3000's library of amp models and IRs. It needs a <b>publishable key</b>:</p>
+    <ol>
+      <li>Sign in at <a href="https://www.tone3000.com/settings" target="_blank" rel="noopener">tone3000.com/settings</a> and create an API key.</li>
+      <li>If it asks for a redirect URI, enter <code class="redirect">http://127.0.0.1:47831/tone3000/callback</code> <button type="button" class="copy">Copy</button></li>
+      <li>Paste the <b>publishable</b> key here. Never the secret one (it starts with <code>t3k_cs_</code>).</li>
+    </ol>
+    <input class="key" type="password" placeholder="publishable key" autocomplete="off" spellcheck="false">
+    <div class="msg"></div>
+    <footer><button type="button" class="clear">Remove key</button><span class="spacer"></span><button value="">Cancel</button><button type="button" class="save on">Save</button></footer>
+  </form>
+</dialog>
 <dialog id="t3kpick">
   <form method="dialog">
     <header><img class="art" alt=""><div><b class="title"></b><div class="by"></div><div class="lic"></div></div></header>
@@ -70,6 +85,7 @@
   <label title="play the firmware's own keys instead of sending MIDI notes (for firmwares that ignore MIDI in)"><input type="checkbox" id="panelkeys"> Panel keys</label>
   <label title="knob movement per encoder click">Knob step <input type="number" id="step" min="1" max="16" value="2"></label>
   <span id="emustatus"></span>
+  <span class="hubcredit">Firmwares from <a href="https://thefirmwarehub.com/" target="_blank" rel="noopener">The Firmware Hub</a>, run by <a href="https://github.com/zvenson" target="_blank" rel="noopener">Sven Trogus (zvenson)</a> · <a href="https://paypal.me/zvenson" target="_blank" rel="noopener" title="the hub is free: support it">buy him a coffee ♥</a> · emulated by <a href="https://github.com/joakimeriksson/fm1-emu" target="_blank" rel="noopener">fm1-emu</a></span>
 </div>
 
 <!-- the synth engine: the DX7 page shows here; the firmware's page runs hidden behind the app -->

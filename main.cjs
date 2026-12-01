@@ -57,8 +57,11 @@ ipcMain.handle("install-cable", () => installCable());
 // the tone's id. Models are downloaded only when the user picks one; nothing is mirrored.
 const T3K = "https://www.tone3000.com/api/v1";
 const crypto = require("node:crypto");
+// The key: the one typed into the app (sound bar -> TONE3000 key, kept in the user's data
+// folder), else one shipped with the build (tone3000.json).
+const t3kUserFile = () => path.join(app.getPath("userData"), "tone3000.json");
 function t3kConfig() {
-  for (const f of [path.join(__dirname, "tone3000.json"), path.join(process.resourcesPath || "", "tone3000.json")])
+  for (const f of [t3kUserFile(), path.join(__dirname, "tone3000.json"), path.join(process.resourcesPath || "", "tone3000.json")])
     try { const c = JSON.parse(fs.readFileSync(f, "utf8")); if (c.clientId) return c; } catch {}
   return null;
 }
@@ -121,6 +124,18 @@ async function t3kDownload(url) {
 ipcMain.handle("t3k-select", (_e, format) => t3kSelect(format === "ir" ? "ir" : "nam"));
 ipcMain.handle("t3k-download", (_e, url) => t3kDownload(String(url)));
 ipcMain.handle("t3k-configured", () => !!t3kConfig());
+// only the key's start goes back to the page
+ipcMain.handle("t3k-key", () => { const c = t3kConfig(); return c ? { start: c.clientId.slice(0, 10), redirectUri: c.redirectUri || "http://127.0.0.1:47831/tone3000/callback" } : null; });
+ipcMain.handle("t3k-setkey", (_e, key) => {
+  key = String(key || "").trim();
+  if (!key) { try { fs.unlinkSync(t3kUserFile()); } catch {} t3kToken = null; return { ok: true }; }
+  if (/^t3k_cs_/.test(key)) return { ok: false, error: "That's the secret key. fwsynth needs the publishable key: the secret one must never go into an app." };
+  if (!/^[A-Za-z0-9_.-]{8,200}$/.test(key)) return { ok: false, error: "That doesn't look like a TONE3000 key." };
+  fs.mkdirSync(path.dirname(t3kUserFile()), { recursive: true });
+  fs.writeFileSync(t3kUserFile(), JSON.stringify({ clientId: key }, null, 2));
+  t3kToken = null;
+  return { ok: true };
+});
 
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 

@@ -226,3 +226,24 @@ body.over #hint { color: var(--red); font-weight: 600; }
 #t3kpick .models { display: grid; gap: 6px; max-height: 50vh; overflow: auto; }
 #t3kpick .models button { text-align: left; padding: 8px 10px; }
 #t3kpick footer { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; }
+
+#fxbar .keybtn { font-size: 12px; padding: 3px 8px; color: var(--dim); }
+#fxbar .keybtn.set { color: var(--on); }
+#t3kkey { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; width: min(560px, 92vw); }
+#t3kkey::backdrop { background: #000a; }
+#t3kkey h3 { margin: 0 0 8px; display: flex; gap: 8px; align-items: center; }
+#t3kkey h3 img { height: 22px; background: #fff; border-radius: 4px; padding: 2px 5px; }
+#t3kkey ol { padding-left: 20px; line-height: 1.6; color: var(--dim); }
+#t3kkey ol b, #t3kkey p b { color: var(--text); }
+#t3kkey a { color: var(--learn); }
+#t3kkey code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; color: var(--text); }
+#t3kkey .copy { font-size: 11px; padding: 1px 6px; }
+#t3kkey .key { width: 100%; box-sizing: border-box; padding: 8px 10px; font-family: ui-monospace, Consolas, monospace; }
+#t3kkey .msg { min-height: 18px; margin-top: 6px; font-size: 12px; color: var(--dim); }
+#t3kkey .msg.bad { color: var(--red); }
+#t3kkey footer { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+#t3kkey footer .spacer { flex: 1; }
+
+#fwbar .hubcredit { flex-basis: 100%; font-size: 11px; color: var(--dim); margin-top: -4px; }
+#fwbar .hubcredit a { color: var(--learn); text-decoration: none; }
+#fwbar .hubcredit a:hover { text-decoration: underline; }

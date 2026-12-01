@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld("fwsynthNative", {
   installCable: () => ipcRenderer.invoke("install-cable"),
   // TONE3000: pick a tone in their browser (format "nam" or "ir"), then download one of its models
   t3kConfigured: () => ipcRenderer.invoke("t3k-configured"),
+  t3kKey: () => ipcRenderer.invoke("t3k-key"),
+  t3kSetKey: (key) => ipcRenderer.invoke("t3k-setkey", key),
   t3kSelect: (format) => ipcRenderer.invoke("t3k-select", format),
   t3kDownload: (url) => ipcRenderer.invoke("t3k-download", url),
 });

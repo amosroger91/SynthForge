@@ -16,12 +16,23 @@ VB-CABLE Virtual Audio Device, by VB-Audio Software (Vincent Burel)
   If VB-CABLE is already installed, setup leaves it as it is. Uninstalling
   fwsynth leaves VB-CABLE installed. Remove it with VB-Audio's own setup.
 
+The Firmware Hub (thefirmwarehub.com), run by Sven Trogus (zvenson, Designburg).
+  Lists and mirrors the M-VAVE FM-1 community firmwares that fwsynth's Community mode
+  plays. The hub is free; support it: https://paypal.me/zvenson
+
 fm1-emu, by Joakim Eriksson. MIT License.
   https://github.com/joakimeriksson/fm1-emu
   Emulates the M-VAVE FM-1 to run its firmwares.
 
 dx7-synth-js, by Matt Montag. MIT License.
   https://github.com/mmontag/dx7-synth-js
+
+neural-amp-modeler-wasm, by TONE3000. MIT License.
+  https://github.com/tone-3000/neural-amp-modeler-wasm
+  Plays NAM amp models. Built on NeuralAmpModelerCore by Steven Atkinson (MIT).
+
+TONE3000 (www.tone3000.com): the library of amp models and IRs behind Browse. Each
+  tone belongs to its creator under the licence shown with it in fwsynth.
 
 Firmwares are downloaded from their authors when you pick them, and each keeps
 its own license (shown in the app beside the firmware).

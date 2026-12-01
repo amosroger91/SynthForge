@@ -137,7 +137,7 @@ export function initSound({ LS, hint, frame }) {
   async function browseT3k(kind) {
     const nat = window.fwsynthNative;
     if (!nat) return;
-    if (!(await nat.t3kConfigured())) { say("TONE3000 isn't set up in this build yet (it needs fwsynth's TONE3000 app key)."); return; }
+    if (!(await nat.t3kConfigured()) && !(await keyDialog())) return;
     say("Pick " + (kind === "nam" ? "an amp model" : "a cab or room IR") + " in the TONE3000 window…");
     const r = await nat.t3kSelect(kind);
     if (!r.ok) { say(r.error === "cancelled" ? "" : "TONE3000: " + r.error); return; }
@@ -169,6 +169,45 @@ export function initSound({ LS, hint, frame }) {
     });
   }
 
+  // the TONE3000 key: typed in here, kept by the app (main process), never shown back whole
+  async function keyState() {
+    const k = await window.fwsynthNative?.t3kKey();
+    const b = $("#t3kkeybtn");
+    b.classList.toggle("set", !!k);
+    b.textContent = k ? "🔑 TONE3000 key ✓" : "🔑 TONE3000 key";
+    return k;
+  }
+  async function keyDialog() {
+    const dlg = $("#t3kkey"), input = dlg.querySelector(".key"), msg = dlg.querySelector(".msg");
+    const k = await keyState();
+    input.value = ""; msg.className = "msg";
+    msg.textContent = k ? "A key is saved (" + k.start + "…). Paste a new one to replace it." : "";
+    dlg.querySelector(".clear").hidden = !k;
+    if (k) dlg.querySelector(".redirect").textContent = k.redirectUri;
+    return new Promise((ok) => {
+      dlg.onclose = () => ok(dlg.returnValue === "saved");
+      dlg.returnValue = ""; dlg.showModal(); input.focus();
+    });
+  }
+  if (window.fwsynthNative) {
+    const dlg = $("#t3kkey"), input = dlg.querySelector(".key"), msg = dlg.querySelector(".msg");
+    const save = async (key) => {
+      const r = await window.fwsynthNative.t3kSetKey(key);
+      if (!r.ok) { msg.className = "msg bad"; msg.textContent = r.error; return; }
+      await keyState();
+      say(key ? "TONE3000 key saved: Browse opens their library." : "TONE3000 key removed.");
+      dlg.close(key ? "saved" : "");
+    };
+    dlg.querySelector(".save").addEventListener("click", () => {
+      if (input.value.trim()) save(input.value); else { msg.className = "msg bad"; msg.textContent = "Paste the publishable key first."; }
+    });
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); dlg.querySelector(".save").click(); } });
+    dlg.querySelector(".clear").addEventListener("click", () => save(""));
+    dlg.querySelector(".copy").addEventListener("click", () => navigator.clipboard.writeText(dlg.querySelector(".redirect").textContent));
+    $("#t3kkeybtn").addEventListener("click", () => keyDialog());
+    keyState();
+  } else $("#t3kkeybtn").hidden = true;
+
   loadLib();
-  return { addFile, status: () => frame.contentWindow?.fwsynthFx?.status() };
+  return { keyDialog, addFile, status: () => frame.contentWindow?.fwsynthFx?.status() };
 }
