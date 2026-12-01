@@ -38,7 +38,15 @@
     "extraResources": [
       {
         "from": "installer/vbcable",
-        "to": "vbcable"
+        "to": "vbcable",
+        "filter": [
+          "**/*",
+          "!README.md"
+        ]
+      },
+      {
+        "from": "installer/name-device.ps1",
+        "to": "name-device.ps1"
       }
     ],
     "win": {

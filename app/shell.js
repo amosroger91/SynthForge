@@ -522,7 +522,8 @@ function renderEditor() {
 
 // ---------------------------------------------------------------- Send to: a second output
 // The engine's output (its window.fwsynthOut) also goes to a MediaStream played on the chosen
-// device, so the sound can reach a virtual cable (VB-CABLE: Audacity records "CABLE Output")
+// device, so the sound can reach a virtual cable (VB-CABLE, which the installer
+// names "fwsynth": Audacity records the input "fwsynth")
 // while it still plays here. Kept by the device's name: the ids change with the app's port.
 const sendSel = $("#sendto"), sendEl = new Audio();
 let sendOut = null, sendDest = null;
@@ -533,7 +534,11 @@ async function listOutputs() {
   const outs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audiooutput" && d.deviceId !== "default" && d.deviceId !== "communications");
   sendSel.length = 1;
   for (const d of outs) sendSel.add(new Option(d.label || "output " + (sendSel.length), d.deviceId));
-  const cable = [...sendSel.options].find((o) => /^CABLE Input/i.test(o.text));
+  // the installer names the cable "fwsynth" (an existing VB-CABLE keeps its "CABLE" names)
+  const cable = [...sendSel.options].find((o) => /VB-Audio Virtual Cable/i.test(o.text));
+  const recName = cable && /^fwsynth/i.test(cable.text) ? "fwsynth" : "CABLE Output";
+  $("#recname").textContent = recName;
+  $("#recinfo").title = `Other apps record fwsynth from the input called “${recName}”: pick it as the recording device in Audacity, a DAW or OBS.`;
   const o = want === null ? cable : [...sendSel.options].find((o) => o.text === want);
   sendSel.value = o ? o.value : "";
   $("#recinfo").hidden = !cable;
