@@ -1,6 +1,6 @@
 // Electron shell: serves ./app over a loopback HTTP server (AudioWorklets and wasm need http, not
 // file://), lets the page use Web MIDI without asking, and lets audio start without a click.
-const { app, BrowserWindow, session } = require("electron");
+const { app, BrowserWindow, session, shell } = require("electron");
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -39,6 +39,13 @@ app.whenReady().then(async () => {
     width: 1400, height: 940, backgroundColor: "#14161a", title: "fwsynth",
     autoHideMenuBar: true, webPreferences: { contextIsolation: true },
   });
+  // links out (a firmware's source) open in the system browser, never in the app's window
+  const external = (url) => { if (/^https?:\/\//.test(url) && !url.startsWith(`http://127.0.0.1:${port}/`)) { shell.openExternal(url); return true; } return false; };
+  app.on("web-contents-created", (_e, wc) => {
+    wc.setWindowOpenHandler(({ url }) => { external(url); return { action: "deny" }; });
+    wc.on("will-navigate", (e, url) => { if (external(url)) e.preventDefault(); });
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => { external(url); return { action: "deny" }; });
   win.loadURL(`http://127.0.0.1:${port}/`);
 });
 app.on("window-all-closed", () => app.quit());

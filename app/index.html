@@ -8,19 +8,27 @@
 </head>
 <body>
 <header>
-  <h1>fwsynth</h1>
+  <h1><span class="logo" aria-hidden="true"></span>fwsynth</h1>
   <nav id="modes">
-    <button data-mode="fm1">Firmware</button>
+    <button data-mode="fm1">Community</button>
     <button data-mode="dx7">DX7</button>
   </nav>
   <label>Controller <select id="midiin"><option value="">none</option></select><span id="act"></span></label>
   <label title="MIDI channel the keys reach the synth on (M-VAVE's firmware listens on 2, Felucca's parts on 1–4)">Ch <select id="midich"></select></label>
-  <label class="fm1only" title="play the firmware's own keys instead of sending MIDI notes (for firmwares that ignore MIDI in)"><input type="checkbox" id="panelkeys"> Panel keys</label>
-  <label class="fm1only" title="knob movement per encoder click">Knob step <input type="number" id="step" min="1" max="16" value="2"></label>
   <span class="spacer"></span>
   <button id="edit" title="change what each knob and pad does">Edit map</button>
   <button id="learn" title="click a knob or pad on the drawing, then move or hit it on the MPK">Learn</button>
 </header>
+
+<!-- Community: which firmware, and how the MPK plays it -->
+<div id="fwbar" class="fm1only">
+  <label class="fwpick">Firmware <select id="fw"><option>loading the community firmwares…</option></select></label>
+  <button id="open" title="run a firmware file from this computer (or drop it on the window)">Open .fwsc…</button>
+  <input type="file" id="file" accept=".fwsc,.ufw,.bin" hidden>
+  <label title="play the firmware's own keys instead of sending MIDI notes (for firmwares that ignore MIDI in)"><input type="checkbox" id="panelkeys"> Panel keys</label>
+  <label title="knob movement per encoder click">Knob step <input type="number" id="step" min="1" max="16" value="2"></label>
+  <span id="emustatus"></span>
+</div>
 
 <!-- the synth engine: the DX7 page shows here; the firmware's page runs hidden behind the app -->
 <iframe id="engine" title="synth engine" allow="midi; autoplay"></iframe>
@@ -54,12 +62,18 @@
   </section>
 
   <aside id="side" class="fm1only">
-    <div class="bezel"><canvas id="lcd" width="240" height="240" aria-label="the firmware's screen"></canvas>
-      <div id="lcdnote">starting…</div></div>
-    <div class="leds" id="leds"></div>
-    <label class="fwpick">Firmware <select id="fw"></select></label>
-    <div class="row"><button id="open">Open .fwsc…</button><input type="file" id="file" accept=".fwsc,.ufw,.bin" hidden>
-      <span id="emustatus"></span></div>
+    <section class="now">
+      <div class="eyebrow">Now playing</div>
+      <h2 id="fwname">–</h2>
+      <div id="fwby"></div>
+      <p id="fwabout"></p>
+      <div id="fwlinks"></div>
+    </section>
+    <div class="bezel">
+      <canvas id="lcd" width="240" height="240" aria-label="the firmware's screen"></canvas>
+      <div id="lcdnote">starting…</div>
+    </div>
+    <div class="leds" id="leds" aria-label="the firmware's button lights"></div>
   </aside>
 </main>
 

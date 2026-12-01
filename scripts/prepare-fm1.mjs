@@ -27,7 +27,9 @@ const BRIDGE = `
 {
   const toShell = (m, transfer) => window.parent.postMessage({ source: "fm1-bridge", ...m }, location.origin, transfer);
   const firmwares = () => toShell({ type: "firmwares", value: fwSel.value,
-    options: [...fwSel.querySelectorAll("option")].map((o) => ({ value: o.value, text: o.text, group: o.parentElement.label || "" })) });
+    options: [...fwSel.querySelectorAll("option")].map((o) => ({ value: o.value, text: o.text, group: o.parentElement.label || "" })),
+    info: { name: fw.name || "", version: fw.version || "", author: fw.author || "", license: fw.license || "",
+      about: fw.about || "", repo: fw.repo || "" } });
   const showLcdPage = showLcd;
   showLcd = function () {
     showLcdPage();
@@ -71,7 +73,14 @@ main { padding-top: 12px !important; }
 
 const mainJs = fs.readdirSync(out).find((f) => /^main(\.[\w-]+)?\.js$/.test(f));
 if (!mainJs) throw new Error("main.js not found in " + out);
-fs.appendFileSync(path.join(out, mainJs), BRIDGE);
+// the emulator's output a little louder (about 10%): a gain between it and the speakers
+const GAIN = 1.1;
+const mainPath = path.join(out, mainJs);
+let main = fs.readFileSync(mainPath, "utf8");
+const hookup = "node.connect(ac.destination);";
+if (!main.includes(hookup)) throw new Error(`"${hookup}" not found in ${mainJs}: fm1-emu changed, update prepare-fm1.mjs`);
+main = main.replace(hookup, `{ const fwsynthGain = ac.createGain(); fwsynthGain.gain.value = ${GAIN}; node.connect(fwsynthGain); fwsynthGain.connect(ac.destination); }`);
+fs.writeFileSync(mainPath, main + BRIDGE);
 const css = fs.readdirSync(out).find((f) => /^style(\.[\w-]+)?\.css$/.test(f));
 if (css) fs.appendFileSync(path.join(out, css), CSS);
 console.log(`app/fm1 ready (bridge added to ${mainJs})`);

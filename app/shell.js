@@ -75,7 +75,18 @@ addEventListener("message", (e) => {
 
 // ---------------------------------------------------------------- firmware picker
 const fwSel = $("#fw");
-function fillFirmwares({ options, value }) {
+function showInfo(info) {
+  if (!info) return;
+  $("#fwname").textContent = info.name ? `${info.name} ${info.version}`.trim() : "–";
+  $("#fwby").textContent = info.author ? `by ${info.author}` : "";
+  $("#fwabout").textContent = info.about || "";
+  const links = $("#fwlinks");
+  links.replaceChildren();
+  if (info.license) links.append(Object.assign(document.createElement("span"), { className: "tag", textContent: info.license }));
+  if (info.repo) links.append(Object.assign(document.createElement("a"), { href: info.repo, target: "_blank", rel: "noopener", textContent: "source ↗" }));
+}
+function fillFirmwares({ options, value, info }) {
+  showInfo(info);
   fwSel.replaceChildren();
   const groups = new Map();
   for (const o of options) {
@@ -291,7 +302,7 @@ function showLeds() {
     el.classList.toggle("red", on && id === 13);
   }
   const box = $("#leds");
-  if (box.children.length !== 14) box.replaceChildren(...FM1_BTN_NAMES.map((n) => Object.assign(document.createElement("span"), { className: "led", textContent: n })));
+  if (box.children.length !== 14) box.replaceChildren(...FM1_BTN_NAMES.map((n) => Object.assign(document.createElement("span"), { className: "led", innerHTML: `<i></i>${n}` })));
   [...box.children].forEach((el, i) => { el.classList.toggle("on", (leds[i] || 0) > 0.3); el.classList.toggle("red", i === 13); });
 }
 function stick(x, y) {

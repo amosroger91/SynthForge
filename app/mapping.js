@@ -86,7 +86,7 @@ dx7Targets.pad.push({ id: "preset:-1", label: "Preset −" }, { id: "preset:1", 
 
 export const MODES = {
   fm1: {
-    name: "FM-1 firmware",
+    name: "Community",
     targets: fm1Targets,
     defaults: {
       K1: "enc:3", K2: "enc:4", K3: "enc:5", K4: "enc:6", K5: "enc:0", K6: "enc:2", K7: "enc:1", K8: "pot",
