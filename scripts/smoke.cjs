@@ -75,6 +75,8 @@ app.on("browser-window-created", (_e, win) => {
       // recording device: the Install offer when there's no VB-Audio cable, else "Record ..."
       console.log("install offer shown:", await js(`!document.querySelector("#cableoffer").hidden`), "· native bridge:", await js(`typeof window.fwsynthNative?.installCable`),
         "· rec info:", JSON.stringify(await js(`document.querySelector("#recinfo").hidden ? "" : document.querySelector("#recinfo").textContent.trim()`)));
+      console.log("hear on:", JSON.stringify(await js(`fwsynth.hear()`)), "· options:", await js(`[...document.querySelectorAll("#hearon option")].map((o) => o.text).join(" | ")`));
+      console.log("send to (default):", await js(`document.querySelector("#sendto").selectedOptions[0].text`), JSON.stringify(await js(`fwsynth.send()`)));
       // Send to: the outputs listed, the second one picked
       console.log("outputs:", await js(`[...document.querySelectorAll("#sendto option")].map((o) => o.text).join(" | ")`));
       await js(`(() => { const s = document.querySelector("#sendto"); s.value = s.options[Math.min(2, s.options.length - 1)].value; s.dispatchEvent(new Event("change")); })()`);

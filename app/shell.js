@@ -531,7 +531,9 @@ async function listOutputs() {
   // never chosen (null): the VB-CABLE the installer put in, so other apps can record fwsynth
   const saved = LS.get("sendto", null);
   const want = sendSel.value ? sendSel.selectedOptions[0].text : saved;
-  const outs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audiooutput" && d.deviceId !== "default" && d.deviceId !== "communications");
+  const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audiooutput");
+  const outs = all.filter((d) => d.deviceId !== "default" && d.deviceId !== "communications");
+  listHear(outs, all.find((d) => d.deviceId === "default"));
   sendSel.length = 1;
   for (const d of outs) sendSel.add(new Option(d.label || "output " + (sendSel.length), d.deviceId));
   // the installer names the cable "fwsynth" (an existing VB-CABLE keeps its "CABLE" names)
@@ -546,6 +548,32 @@ async function listOutputs() {
   $("#recinfo").classList.toggle("on", !!cable && sendSel.value === cable.value);
   wireSend();
 }
+// Hear on: where the engine itself plays. Installing VB-CABLE makes it Windows' default output,
+// which would send the sound only into the cable, so "Windows default" is offered only while the
+// default is a real device; otherwise the speakers/headphones are picked. Kept by name.
+const hearSel = $("#hearon");
+const CABLE = /VB-Audio Virtual Cable/i;
+function listHear(outs, def) {
+  const want = hearSel.value !== undefined && hearSel.options.length ? hearSel.selectedOptions[0]?.text : LS.get("hearon", null);
+  const defIsCable = !!def && CABLE.test(def.label);
+  hearSel.length = 0;
+  if (!defIsCable) hearSel.add(new Option("Windows default", ""));
+  const real = outs.filter((d) => !CABLE.test(d.label));
+  for (const d of real) hearSel.add(new Option(d.label || "output", d.deviceId));
+  let o = [...hearSel.options].find((o) => o.text === want);
+  if (!o) o = defIsCable ? [...hearSel.options].find((o) => /speaker|headphone|headset/i.test(o.text)) || hearSel.options[0] : hearSel.options[0];
+  if (o) hearSel.value = o.value;
+  applyHear();
+}
+async function applyHear() {
+  const ctx = frame.contentWindow?.fwsynthOut?.context;
+  if (!ctx?.setSinkId || !hearSel.options.length) return;
+  try { if (ctx.sinkId !== hearSel.value) await ctx.setSinkId(hearSel.value); }
+  catch (e) { hint.textContent = "Hear on: " + e.message; }
+}
+hearSel.addEventListener("change", () => { LS.set("hearon", hearSel.selectedOptions[0].text); applyHear(); });
+setInterval(applyHear, 1000); // the engine page reloads with each mode/firmware switch
+
 async function wireSend() {
   const out = frame.contentWindow?.fwsynthOut;
   if (!sendSel.value || !out) {
@@ -583,4 +611,4 @@ listOutputs();
 
 renderKeys();
 setMode(mode);
-window.fwsynth = { handle, measureVoices, send: () => ({ playing: !sendEl.paused, sink: sendEl.sinkId, tracks: sendEl.srcObject?.getAudioTracks().length || 0 }) };                 // (the smoke test plays through this, as the MPK would)
+window.fwsynth = { handle, measureVoices, hear: () => ({ sink: frame.contentWindow?.fwsynthOut?.context.sinkId, picked: hearSel.selectedOptions[0]?.text }), send: () => ({ playing: !sendEl.paused, sink: sendEl.sinkId, tracks: sendEl.srcObject?.getAudioTracks().length || 0 }) };                 // (the smoke test plays through this, as the MPK would)
