@@ -251,15 +251,10 @@ body.over #hint { color: var(--red); font-weight: 600; }
 #board .boardbar .tip { flex: 1; min-width: 200px; }
 #board .boardbar .tip b { font-size: 12px; color: var(--dim); }
 #board .boardbar .credit a { color: var(--learn); text-decoration: none; }
-#board .floor { display: flex; gap: 14px; align-items: stretch; padding: 14px 22px 18px; overflow-x: auto;
+#board .floor { position: relative; display: flex; gap: 26px; align-items: flex-start; padding: 16px 22px 26px 0; overflow-x: auto;
   background: linear-gradient(180deg, #0000 0 calc(50% - 1px), #0000), repeating-linear-gradient(0deg, #15161a 0 26px, #2a2c32 26px 30px, #0b0c0e 30px 31px); }
-#board .lane { display: flex; gap: 10px; align-items: stretch; min-width: 60px; padding: 4px; border-radius: 12px; border: 1px dashed transparent; }
+#board .lane { position: relative; z-index: 1; display: flex; gap: 26px; align-items: stretch; min-width: 60px; padding: 4px; border-radius: 12px; border: 1px dashed transparent; }
 #board .lane.dropend { border-color: var(--learn); }
-#board .ampblock { flex: none; display: grid; grid-template-columns: auto; align-content: center; gap: 2px; padding: 10px 14px; border-radius: 12px;
-  background: linear-gradient(180deg, #2a2d35, #1d2026); border: 1px solid var(--line); color: var(--dim); font-size: 11px; min-width: 110px; text-align: center; }
-#board .ampblock b { color: var(--text); letter-spacing: .12em; font-size: 11px; margin-top: 4px; }
-#board .ampblock span { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#board .ampblock.live { border-color: #4cc9f066; }
 #board .addpedal { flex: none; width: 46px; font-size: 22px; color: var(--dim); border: 1px dashed var(--line); background: transparent; border-radius: 12px; }
 #board .addpedal:hover { color: var(--text); border-color: var(--dim); }
 /* a real stompbox: die-cast enclosure in the pedal's colour, screws, jacks, chrome knobs,
@@ -285,7 +280,7 @@ body.over #hint { color: var(--red); font-weight: 600; }
 .pedal .screw.bl { bottom: 6px; left: 5px; } .pedal .screw.br { bottom: 6px; right: 5px; }
 .pedal .jack { position: absolute; top: 42px; width: 7px; height: 16px; border-radius: 2px; pointer-events: none;
   background: linear-gradient(90deg, #555, #cfd3d8 50%, #555); box-shadow: 0 1px 2px #000a; }
-.pedal .jack.in { right: -6px; } .pedal .jack.out { left: -6px; }
+.pedal .jack.in { left: -6px; } .pedal .jack.out { right: -6px; }
 .pedal header { background: none; border: 0; padding: 0; gap: 0; flex-wrap: nowrap; box-shadow: none; width: 100%; display: flex; justify-content: center; align-items: center; font-size: 9px; position: relative; min-height: 12px; }
 .pedal header b { color: var(--ink); opacity: .75; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; max-width: 110px; }
@@ -412,3 +407,72 @@ body.live > :not(#live):not(#engine):not(dialog) { display: none !important; }
 #livetoggles { display: flex; gap: 10px; flex-wrap: wrap; }
 #livetoggles .ltog { font-size: 18px; font-weight: 700; padding: 16px 22px; border-radius: 14px; min-width: 120px; }
 #livetoggles .ltog.on { background: var(--on); color: #062016; border-color: var(--on); box-shadow: 0 0 18px #3ddc9766; }
+
+
+/* ---------------------------------------------------------------- the rig: input, amp head, cab, out, and the cables */
+#board .floor > svg.cables { position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none; overflow: visible; }
+.cable .jacket { fill: none; stroke: #050506; stroke-width: 7; stroke-linecap: round; }
+.cable .core { fill: none; stroke: #2a2c31; stroke-width: 4; stroke-linecap: round; }
+.cable .flow { fill: none; stroke: var(--learn); stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 3 14; opacity: .55; animation: signal 1.1s linear infinite; }
+.cable.input .core { stroke: #3b2a58; }
+.cable.input .flow { stroke: #b892ff; }
+body.editaux .cable.input .flow { stroke: #ff8fd8; }
+.cable.speaker .jacket { stroke-width: 8; }
+.cable.speaker .core { stroke: #5a3b1f; stroke-width: 5; }
+.cable .plug { fill: url(#plug); stroke: #000; stroke-width: .8; }
+@keyframes signal { to { stroke-dashoffset: -17; } }
+
+/* the input: the cable comes in from off the left edge, tagged with what's playing */
+#board .src { position: relative; z-index: 1; flex: none; width: 178px; padding: 38px 0 0 34px; }
+#board .srctag { position: relative; display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center;
+  padding: 7px 10px 7px 8px; border-radius: 8px; background: linear-gradient(180deg, #2c2f37, #1b1d23); border: 1px solid #3c4250;
+  box-shadow: 0 6px 12px #0009, inset 0 1px 0 #ffffff14; }
+#board .srctag .ico { grid-row: span 2; font-size: 20px; }
+#board .srctag b { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #fff; }
+#board .srctag small { font-size: 9px; letter-spacing: .14em; text-transform: uppercase; color: #b892ff; }
+#board .srctag.aux small { color: #ff8fd8; }
+#board .outtag { position: relative; z-index: 1; flex: none; margin-top: 46px; display: grid; justify-items: center; padding: 8px 10px; border-radius: 8px;
+  font-weight: 800; letter-spacing: .14em; font-size: 12px; background: linear-gradient(180deg, #2c2f37, #1b1d23); border: 1px solid #3c4250; color: var(--text); }
+#board .outtag small { font-size: 8px; letter-spacing: .14em; color: var(--dim); text-transform: uppercase; font-weight: 600; }
+
+/* the amp and cab: a head on top of its cab, each with the tone's own picture framed in the grille */
+#board .rig { position: relative; z-index: 1; flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+#board .rig.empty { width: 0; }
+.amphead, .cab { position: relative; width: 236px; color: #e9e2cf; border-radius: 10px;
+  background: radial-gradient(circle at 30% 20%, #ffffff0d 0 1px, transparent 1.5px) 0 0 / 5px 5px, radial-gradient(circle at 70% 60%, #0000004d 0 1px, transparent 1.5px) 0 0 / 4px 4px,
+    linear-gradient(180deg, #26272b, #141518);
+  box-shadow: 0 16px 26px -8px #000d, inset 0 0 0 3px #0b0b0d, inset 0 0 0 5px #3a3b40, inset 0 1px 0 7px #0000; }
+.amphead { padding: 14px 12px 8px; }
+.amphead .handle { position: absolute; top: -9px; left: 50%; width: 80px; margin-left: -40px; height: 12px; border-radius: 8px 8px 0 0;
+  background: linear-gradient(180deg, #3a3b40, #121316); box-shadow: inset 0 -3px 0 #000; }
+.amphead .panel { position: relative; display: flex; align-items: flex-end; justify-content: center; gap: 7px; padding: 6px 8px 5px 26px; border-radius: 4px;
+  background: linear-gradient(180deg, #e8d9a8, #b89d5a 60%, #8a7238); box-shadow: inset 0 1px 0 #fff8, inset 0 -1px 0 #0006; }
+.amphead .chick { display: grid; justify-items: center; gap: 1px; }
+.amphead .chick i { width: 16px; height: 16px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #555, #0c0c0c 70%); box-shadow: 0 1px 2px #000a; position: relative; }
+.amphead .chick i::after { content: ""; position: absolute; left: 7px; top: 1px; width: 2px; height: 7px; background: #f3efe3; border-radius: 1px; transform: rotate(30deg); transform-origin: 1px 7px; }
+.amphead .chick b { font-size: 6px; color: #2a2010; letter-spacing: .08em; }
+.amphead .jackin { position: absolute; left: 7px; top: 50%; width: 11px; height: 11px; margin-top: -5.5px; border-radius: 50%;
+  background: radial-gradient(circle, #000 0 3px, #c9ccd1 3.5px 5px, #555 5.5px); }
+.amphead .lamp { width: 10px; height: 10px; border-radius: 50%; margin-left: 2px; margin-bottom: 3px; background: radial-gradient(circle at 35% 30%, #fff, #ff5a3a 35%, #a41300); box-shadow: 0 0 10px #ff5a3acc; }
+.amphead .grille, .cab .grille { margin-top: 8px; border-radius: 4px; display: grid; place-items: center; padding: 10px;
+  background: repeating-linear-gradient(45deg, #2b2a26 0 2px, #45433b 2px 3px), repeating-linear-gradient(-45deg, #0000 0 2px, #0003 2px 3px);
+  background-blend-mode: multiply; box-shadow: inset 0 0 0 2px #1a1917, inset 0 0 18px #000c; }
+.cab { padding: 12px 12px 10px; }
+.cab .grille { margin-top: 0; min-height: 168px; }
+.cab .corner { position: absolute; width: 16px; height: 16px; background: linear-gradient(135deg, #d9dce0, #6b7078); box-shadow: 0 1px 2px #000a; }
+.cab .corner.tl { top: -2px; left: -2px; border-radius: 8px 0 6px 0; } .cab .corner.tr { top: -2px; right: -2px; border-radius: 0 8px 0 6px; }
+.cab .corner.bl { bottom: -2px; left: -2px; border-radius: 0 6px 0 8px; } .cab .corner.br { bottom: -2px; right: -2px; border-radius: 6px 0 8px 0; }
+.cab .jackout { position: absolute; right: 8px; top: 30px; width: 11px; height: 11px; border-radius: 50%; background: radial-gradient(circle, #000 0 3px, #c9ccd1 3.5px 5px, #555 5.5px); }
+/* the picture in a gilt frame */
+.rig .frame { width: 150px; aspect-ratio: 4 / 3; padding: 5px; border-radius: 3px; display: grid; place-items: center; overflow: hidden;
+  background: linear-gradient(135deg, #f8e7a8, #b98d32 35%, #f3d98a 55%, #8a6420); box-shadow: 0 4px 10px #000c, inset 0 0 0 1px #0006; }
+.cab .frame { width: 168px; }
+.rig .frame img { width: 100%; height: 100%; object-fit: cover; border-radius: 1px; box-shadow: inset 0 0 0 1px #0008; background: #111; }
+.rig .frame .noimg { width: 100%; height: 100%; display: grid; place-items: center; background: #15161a; color: #c9b27a; border-radius: 1px;
+  font: 900 26px/1 Impact, "Arial Black", sans-serif; letter-spacing: .1em; }
+.rig .plate { margin: 7px auto 0; max-width: 200px; padding: 2px 10px; text-align: center; border-radius: 3px; font: 700 11px/1.3 Georgia, "Times New Roman", serif;
+  font-style: italic; color: #f4e6bf; background: linear-gradient(180deg, #3b3a36, #1d1c1a); box-shadow: inset 0 0 0 1px #c9a85a88;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rig .credit { margin-top: 4px; text-align: center; font-size: 9px; color: #b9b3a3; display: flex; gap: 4px; justify-content: center; align-items: center; }
+.rig .credit a { color: var(--learn); text-decoration: none; }
+.rig .credit .t3k { height: 10px; background: #fff; border-radius: 2px; padding: 1px 2px; }

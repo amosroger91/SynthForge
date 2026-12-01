@@ -93,6 +93,7 @@ addEventListener("message", (e) => {
     }
   } else if (m.source === "dx7" && m.type === "status") {
     dx7Patch = { bank: m.bank, preset: m.preset };
+    const parts = (m.text || "").split(" · "); dx7Bank = parts[0] || ""; dx7Name = (parts[1] || "").trim();
     if (pendingDx7) { const p = pendingDx7; pendingDx7 = null; if (p.bank !== m.bank || p.preset !== m.preset) post({ type: "choose", ...p }); }
     if (!armed && !document.body.classList.contains("over")) hint.textContent = m.text;
   }
@@ -681,7 +682,16 @@ setInterval(() => { if (sendSel.value && finalOut() !== sendOut) wireSend(); }, 
 listOutputs();
 
 // ---------------------------------------------------------------- sound, presets, offline
-sound = initSound({ LS, hint, frame, onLearn: learnPedal });
+// what plays into the pedalboard: its input cable's label
+const boardSource = () => mode === "fm1"
+  ? { label: $("#fwname").textContent !== "–" ? $("#fwname").textContent : "FM-1 firmware", sub: "Community firmware" }
+  : { label: dx7Name || "DX7", sub: "DX7" + (dx7Bank ? " · " + dx7Bank : "") };
+let dx7Name = "", dx7Bank = "", lastSource = "";
+setInterval(() => { // the firmware or patch changed: relabel the cable
+  const k = JSON.stringify(boardSource());
+  if (k !== lastSource) { lastSource = k; sound.board.paintRig(); }
+}, 500);
+sound = initSound({ LS, hint, frame, onLearn: learnPedal, source: boardSource });
 sound.onChange = () => paintStates();
 // the pedals' knobs and footswitches (both chains), as menu items
 function syncPedalTargets() {

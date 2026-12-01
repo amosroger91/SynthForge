@@ -5,6 +5,7 @@
 // you hit plays it ("pb:<pedal>:<param>" / "pb:<pedal>:on" targets in the controls map).
 import { PEDALS, PEDAL_ORDER, defaults, toValue, toPos, format, newId } from "./pedals.js";
 import { ART } from "./pedal-art.js";
+import { paintRig, drawCables } from "./rig.js";
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -26,9 +27,7 @@ export function initBoard({ LS, say, get, set, onLearn, chain }) {
       const box = $(`#board .lane[data-lane="${lane}"]`);
       box.replaceChildren(...b[lane].map(pedalEl), addTile(lane));
     }
-    const ch = chain();
-    $("#bamp").textContent = ch.amp || "off"; $("#bcab").textContent = ch.cab || "off";
-    $("#board .ampblock").classList.toggle("live", !!(ch.amp || ch.cab));
+    paintRig(chain());
     const n = b.pre.length + b.post.length, on = [...b.pre, ...b.post].filter((p) => p.on).length;
     $("#pedalsbtn").textContent = n ? `PEDALS ${on}/${n}` : "PEDALS";
     $("#pedalsbtn").classList.toggle("live", on > 0);
@@ -204,7 +203,7 @@ export function initBoard({ LS, say, get, set, onLearn, chain }) {
   $("#boardclear").addEventListener("click", () => { commit({ pre: [], post: [] }); say("Board cleared."); });
 
   // ---------------------------------------------------------------- open / closed
-  const show = (open) => { $("#board").hidden = !open; $("#pedalsbtn").setAttribute("aria-pressed", String(open)); LS.set("boardOpen", open); };
+  const show = (open) => { $("#board").hidden = !open; $("#pedalsbtn").setAttribute("aria-pressed", String(open)); LS.set("boardOpen", open); if (open) requestAnimationFrame(drawCables); };
   $("#pedalsbtn").addEventListener("click", () => show($("#board").hidden));
   show(LS.get("boardOpen", false));
 
@@ -229,5 +228,5 @@ export function initBoard({ LS, say, get, set, onLearn, chain }) {
   }
 
   render();
-  return { render, targets, control, add, toggle, setParam };
+  return { render, targets, control, add, toggle, setParam, paintRig: () => paintRig(chain()) };
 }

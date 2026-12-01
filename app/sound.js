@@ -8,7 +8,7 @@
 import { initBoard } from "./board.js";
 const $ = (s) => document.querySelector(s);
 
-export function initSound({ LS, hint, frame, onLearn }) {
+export function initSound({ LS, hint, frame, onLearn, source }) {
   const say = (t) => { hint.textContent = t; };
   const chainOf = (o = {}) => ({ drive: o.drive ?? 0, mix: o.mix ?? 100, namOn: !!o.namOn, irOn: !!o.irOn,
     nam: o.nam ?? null, ir: o.ir ?? null, board: o.board || { pre: [], post: [] } }); // library ids; the pedals (board.js)
@@ -294,7 +294,11 @@ export function initSound({ LS, hint, frame, onLearn }) {
     LS, say, onLearn,
     get: () => JSON.parse(JSON.stringify(ch().board)),
     set: (b) => { ch().board = b; saveFx(); apply(); },
-    chain: () => ({ amp: ch().namOn && current("nam")?.name, cab: ch().irOn && current("ir")?.name }),
+    chain: () => {
+      const look = (t) => t && { name: t.name, image: t.meta?.image || null, user: t.meta?.user || null, url: t.meta?.url || null, license: t.meta?.license || null, file: t.file || null };
+      const src = fxs.edit === "aux" ? { kind: "aux", label: auxSel.selectedOptions[0]?.text || "Audio input" } : { kind: "synth", ...(source?.() || { label: "Synth" }) };
+      return { amp: look(ch().namOn && current("nam")), cab: look(ch().irOn && current("ir")), source: src };
+    },
   });
   // a pedal on either chain, from a controller: the board works on that chain for the moment
   const withChain = (c, f) => { const was = over; over = c; try { return f(); } finally { over = was; } };
