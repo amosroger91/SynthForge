@@ -7,7 +7,7 @@ import {
   KNOBS, CONTROLS, isKnob, defaultProfile, matchControl, bindingFrom, MODES, targetLabel, Relative, fm1KeyId,
 } from "./mapping.js";
 import { identify, suggest, voice, noteName, NOTE_NAMES } from "./chords.js";
-import { guessFromAbout, countSounding, learn as learnVoices, badge, limitOf } from "./voices.js";
+import { guessFromAbout, countSounding, learn as learnVoices, badge, limitOf, markMono } from "./voices.js";
 
 const $ = (s) => document.querySelector(s);
 const LS = {
@@ -48,6 +48,7 @@ function setMode(m) {
   renderMpk();
   renderEditor();
   updateChords();
+  loadCh();
   load();
 }
 for (const b of document.querySelectorAll("#modes button")) b.addEventListener("click", () => mode !== b.dataset.mode && setMode(b.dataset.mode));
@@ -122,7 +123,15 @@ const chSel = $("#midich");
 chSel.add(new Option("as sent", 0));
 for (let c = 1; c <= 16; c++) chSel.add(new Option(String(c), c));
 chSel.value = midiCh;
-chSel.addEventListener("change", () => LS.set("midich", (midiCh = Number(chSel.value))));
+chSel.addEventListener("change", () => LS.set(chKey(), (midiCh = Number(chSel.value))));
+// The channel is remembered per firmware: firmwares listen on different ones. Defaults measured
+// with scripts/sound-probe.cjs (X0X plays MIDI notes on 2 and 3, not 1).
+const CH_DEFAULT = { x0x: 2 };
+const chKey = () => (mode === "fm1" ? "midich.fw." + fwId : "midich.dx7");
+function loadCh() {
+  midiCh = LS.get(chKey(), mode === "fm1" ? CH_DEFAULT[fwId] ?? LS.get("midich", 0) : 0);
+  chSel.value = midiCh;
+}
 $("#panelkeys").checked = panelKeys;
 $("#panelkeys").addEventListener("change", (e) => LS.set("panelkeys", (panelKeys = e.target.checked)));
 $("#step").value = rel.step;
@@ -174,6 +183,7 @@ function handle(bytes) {
   }
   if (midiCh && bytes[0] < 0xf0) bytes[0] = (bytes[0] & 0xf0) | (midiCh - 1);
   post({ type: "midi", bytes });
+  if (mode === "fm1" && st === 0x90 && bytes[2] > 0) checkHeard((bytes[0] & 15) + 1);
 }
 
 function control({ ctl, value, down, momentary }) {
@@ -363,10 +373,21 @@ let fwId = "", known = null, an = null, anOut = null, listenT = 0;
 function setVoices(id, info) {
   if (id === fwId && known) return paintVoices();
   fwId = id;
+  loadCh();
   known = LS.get("voices." + id, null) || guessFromAbout(info?.about || "");
   paintVoices();
 }
+$("#monotoggle").addEventListener("click", () => {
+  known = markMono(!(known && known.kind === "mono"));
+  LS.set("voices." + fwId, known);
+  paintVoices();
+});
 function paintVoices() {
+  const mono = !!known && known.kind === "mono";
+  const t = $("#monotoggle");
+  t.classList.toggle("on", mono);
+  t.setAttribute("aria-pressed", String(mono));
+  t.title = mono ? "Marked mono: holding several keys lights them red. Click to unmark." : "Mark this firmware mono: holding several keys will light them red.";
   const b = badge(known);
   for (const el of document.querySelectorAll(".vbadge")) {
     el.textContent = b.text;
@@ -379,6 +400,22 @@ function overLimit() {
   const over = mode === "fm1" && held.size > limitOf(known);
   document.body.classList.toggle("over", over);
   hint.textContent = over ? `${badge(known).text}: this firmware plays ${limitOf(known) === 1 ? "one note" : limitOf(known) + " notes"} at a time, so not every key you hold sounds.` : hint.textContent.includes("at a time") ? "" : hint.textContent;
+}
+// a key that brings no sound at all: the firmware isn't listening on this channel
+let heardT = 0;
+function checkHeard(ch) {
+  clearTimeout(heardT);
+  heardT = setTimeout(() => {
+    const a = analyser();
+    if (!a || !held.size) return;
+    const d = new Float32Array(a.fftSize);
+    a.getFloatTimeDomainData(d);
+    let p = 0;
+    for (const v of d) if (Math.abs(v) > p) p = Math.abs(v);
+    if (p < 1e-4 && !document.body.classList.contains("over"))
+      hint.textContent = `No sound from ${$("#fwname").textContent} on MIDI channel ${ch}. Try another Ch at the top: it's remembered for this firmware.`;
+    else if (hint.textContent.startsWith("No sound")) hint.textContent = "";
+  }, 450);
 }
 function analyser() {
   const out = frame.contentWindow?.fwsynthOut;
@@ -406,6 +443,7 @@ function measureVoices() {
   a.getFloatFrequencyData(d);
   const per = a.context.sampleRate / a.fftSize;
   const levelAt = (f) => { const c = Math.round(f / per); let m = -200; for (let i = c - 2; i <= c + 2; i++) if (d[i] > m) m = d[i]; return m; };
+  if (known && known.from === "you") return { why: "you set it with the Mono button" };
   const m = countSounding([...held], levelAt);
   if (!m) return { why: "no pitch found", levels: [...held].map((n) => Math.round(levelAt(440 * 2 ** ((n - 69) / 12)))) };
   known = learnVoices(known, m);
@@ -482,6 +520,48 @@ function renderEditor() {
   }));
 }
 
+// ---------------------------------------------------------------- Send to: a second output
+// The engine's output (its window.fwsynthOut) also goes to a MediaStream played on the chosen
+// device, so the sound can reach a virtual cable (VB-CABLE: Audacity records "CABLE Output")
+// while it still plays here. Kept by the device's name: the ids change with the app's port.
+const sendSel = $("#sendto"), sendEl = new Audio();
+let sendOut = null, sendDest = null;
+async function listOutputs() {
+  // never chosen (null): the VB-CABLE the installer put in, so other apps can record fwsynth
+  const saved = LS.get("sendto", null);
+  const want = sendSel.value ? sendSel.selectedOptions[0].text : saved;
+  const outs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audiooutput" && d.deviceId !== "default" && d.deviceId !== "communications");
+  sendSel.length = 1;
+  for (const d of outs) sendSel.add(new Option(d.label || "output " + (sendSel.length), d.deviceId));
+  const cable = [...sendSel.options].find((o) => /^CABLE Input/i.test(o.text));
+  const o = want === null ? cable : [...sendSel.options].find((o) => o.text === want);
+  sendSel.value = o ? o.value : "";
+  $("#recinfo").hidden = !cable;
+  $("#recinfo").classList.toggle("on", !!cable && sendSel.value === cable.value);
+  wireSend();
+}
+async function wireSend() {
+  const out = frame.contentWindow?.fwsynthOut;
+  if (!sendSel.value || !out) {
+    if (!sendSel.value) { sendEl.pause(); sendEl.srcObject = null; }
+    return;
+  }
+  if (out !== sendOut) {
+    sendDest = out.context.createMediaStreamDestination();
+    out.connect(sendDest);
+    sendOut = out;
+    sendEl.srcObject = sendDest.stream;
+  }
+  try {
+    if (sendEl.sinkId !== sendSel.value) await sendEl.setSinkId(sendSel.value);
+    await sendEl.play();
+  } catch (e) { hint.textContent = "Send to: " + e.message; }
+}
+sendSel.addEventListener("change", () => { LS.set("sendto", sendSel.value ? sendSel.selectedOptions[0].text : ""); sendOut = null; listOutputs(); });
+navigator.mediaDevices?.addEventListener("devicechange", listOutputs);
+setInterval(() => { if (sendSel.value && frame.contentWindow?.fwsynthOut !== sendOut) wireSend(); }, 1000);
+listOutputs();
+
 renderKeys();
 setMode(mode);
-window.fwsynth = { handle, measureVoices };                 // (the smoke test plays through this, as the MPK would)
+window.fwsynth = { handle, measureVoices, send: () => ({ playing: !sendEl.paused, sink: sendEl.sinkId, tracks: sendEl.srcObject?.getAudioTracks().length || 0 }) };                 // (the smoke test plays through this, as the MPK would)

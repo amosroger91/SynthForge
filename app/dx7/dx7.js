@@ -35,6 +35,7 @@ proc.connect(reverb);
 reverb.connect(reverbGain);
 reverbGain.connect(master);
 master.connect(ctx.destination);
+window.fwsynthOut = master;                  // (the shell taps it: Send to)
 fetch("impulse.wav").then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).then((buf) => (reverb.buffer = buf)).catch(() => {});
 const resume = () => ctx.state === "suspended" && ctx.resume();
 addEventListener("pointerdown", resume);

@@ -30,11 +30,27 @@ function serve() {
 
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 
-app.whenReady().then(async () => {
+// One window at a time: a new launch tells the running one to quit, waits for it to let go,
+// then opens. (Two would share saved data, and on Windows only one can open the MPK.) The test
+// scripts (FWSYNTH_TEST) run beside it with their own data folder and leave it alone.
+async function single() {
+  if (process.env.FWSYNTH_TEST) {
+    app.setPath("userData", path.join(app.getPath("temp"), "fwsynth-test"));
+    return;
+  }
+  if (!app.requestSingleInstanceLock()) {
+    for (let i = 0; i < 50 && !app.requestSingleInstanceLock(); i++) await new Promise((r) => setTimeout(r, 200));
+    if (!app.hasSingleInstanceLock()) { app.exit(0); return new Promise(() => {}); }
+  }
+  app.on("second-instance", () => app.quit());
+}
+
+Promise.all([single(), app.whenReady()]).then(async () => {
   const port = await serve();
   const allow = new Set(["midi", "midiSysex"]);
   session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(allow.has(perm)));
-  session.defaultSession.setPermissionCheckHandler((_wc, perm) => allow.has(perm));
+  // ("media" only for the check: the output devices' names for Send to; nothing records the mic)
+  session.defaultSession.setPermissionCheckHandler((_wc, perm) => allow.has(perm) || perm === "media");
   const win = new BrowserWindow({
     width: 1400, height: 940, backgroundColor: "#14161a", title: "fwsynth",
     autoHideMenuBar: true, webPreferences: { contextIsolation: true },

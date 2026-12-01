@@ -3,6 +3,7 @@
 //   npx electron scripts/smoke.cjs            DX7: a note, K8 -> algorithm, pad A3 -> OP3   (smoke.png)
 //   npx electron scripts/smoke.cjs fm1 [fw]   firmware: starts on its own, switches to fw (default
 //                                             x0x), plays keys, a pad and knobs      (smoke-fm1.png)
+process.env.FWSYNTH_TEST = "1";
 const { app } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
@@ -56,6 +57,27 @@ app.on("browser-window-created", (_e, win) => {
       await midi(0xe0, 0, 100);                                     // bend up
       await sleep(1500);
       console.log("screen frames arrived:", await js(`document.querySelector("#lcdnote").textContent === ""`));
+      console.log("channel for this firmware:", await js(`document.querySelector("#midich").value`), "· stored:", await js(`JSON.stringify(Object.fromEntries(Object.keys(localStorage).filter((k) => k.includes("midich")).map((k) => [k, localStorage[k]])))`));
+      await midi(0x80, 60, 0); await midi(0x80, 64, 0); await midi(0x89, 40, 0);
+      await sleep(1500);
+      const peak = `(() => { const a = document.querySelector("#engine").contentWindow.fwsynthOut, an = a.context.createAnalyser(); an.fftSize = 4096; a.connect(an);
+        return new Promise((ok) => setTimeout(() => { const d = new Float32Array(4096); an.getFloatTimeDomainData(d); let p = 0; for (const v of d) p = Math.max(p, Math.abs(v)); ok(p ? (20 * Math.log10(p)).toFixed(1) + " dB" : "silent"); }, 300)); })()`;
+      await midi(0x90, 60, 110);                                    // a key on channel 1, as the MPK sends it
+      console.log("a key on ch 1 ->", await js(peak), "· hint:", JSON.stringify(await text("#hint")));
+      const monoBefore = await js(`document.querySelector("#monotoggle").classList.contains("on")`);
+      if (!monoBefore) await js(`document.querySelector("#monotoggle").click()`);
+      await midi(0x90, 64, 110);
+      await sleep(300);
+      console.log("Mono on, two keys held -> badge", await text("#fwbar .vbadge"), "· keys red:", await js(`document.body.classList.contains("over")`));
+      await js(`document.querySelector("#monotoggle").click()`);
+      await sleep(200);
+      console.log("Mono off, two keys held -> badge", await text("#fwbar .vbadge"), "· keys red:", await js(`document.body.classList.contains("over")`));
+      // Send to: the outputs listed, the second one picked
+      console.log("outputs:", await js(`[...document.querySelectorAll("#sendto option")].map((o) => o.text).join(" | ")`));
+      await js(`(() => { const s = document.querySelector("#sendto"); s.value = s.options[Math.min(2, s.options.length - 1)].value; s.dispatchEvent(new Event("change")); })()`);
+      await sleep(1500);
+      console.log("sending to:", await js(`document.querySelector("#sendto").selectedOptions[0].text`), "· playing:",
+        JSON.stringify(await js(`fwsynth.send()`)));
       console.log("keys drawn down:", await js(`document.querySelectorAll("#keys .down").length`),
         "· pads down:", await js(`document.querySelectorAll(".pad.down").length`));
     }

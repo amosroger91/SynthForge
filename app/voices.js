@@ -56,12 +56,15 @@ export function learn(known, m) {
 // The badge: { text, cls, title }
 export function badge(known) {
   if (!known) return { text: "VOICES ?", cls: "unknown", title: "Hold two or more keys and fwsynth listens for how many play" };
-  const src = known.from === "measured" ? "heard while you played" : "from the firmware's description";
+  const src = known.from === "you" ? "set by you" : known.from === "measured" ? "heard while you played" : "from the firmware's description";
   if (known.kind === "mono") return { text: "MONO", cls: "mono", title: `One note at a time (${src})` };
   if (known.voices) return { text: `POLY · ${known.voices}`, cls: "poly", title: `Up to ${known.voices} notes at once (${src})` };
   const most = known.most ? ` (≥ ${known.most} heard)` : "";
   return { text: "POLY", cls: "poly", title: `Several notes at once${most} (${src})` };
 }
+
+// the Mono button: your say beats the description and the listening, until you switch it off
+export const markMono = (on) => (on ? { kind: "mono", voices: 1, from: "you" } : { kind: "poly", from: "you" });
 
 // how many held notes are too many
 export const limitOf = (known) => (known && known.voices ? known.voices : known && known.kind === "mono" ? 1 : Infinity);

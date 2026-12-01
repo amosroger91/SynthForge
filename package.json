@@ -9,10 +9,57 @@
     "build:fm1": "bash -c \"RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-gnu bash vendor/fm1-emu/web/build.sh\" && node scripts/prepare-fm1.mjs",
     "prepare:fm1": "node scripts/prepare-fm1.mjs",
     "build:dx7": "esbuild app/dx7/dx7.js --bundle --format=iife --outfile=app/dx7/bundle.js",
-    "test": "node --test test/mapping.test.mjs test/chords.test.mjs test/voices.test.mjs"
+    "test": "node --test test/mapping.test.mjs test/chords.test.mjs test/voices.test.mjs",
+    "dist": "npm run build:dx7 && npm run prepare:fm1 && node scripts/check-vbcable.mjs && electron-builder --win nsis --x64"
   },
   "devDependencies": {
     "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
     "esbuild": "^0.24.0"
+  },
+  "build": {
+    "appId": "dev.fwsynth.app",
+    "productName": "fwsynth",
+    "artifactName": "fwsynth-setup-${version}.${ext}",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.cjs",
+      "package.json",
+      "app/**/*",
+      "!app/dx7/dx7.js",
+      "!app/fm1/smk37/**",
+      "!app/fm1/dev/**",
+      "!app/fm1/shots/**",
+      "!app/fm1/*.pdf",
+      "!app/fm1/og.png"
+    ],
+    "extraResources": [
+      {
+        "from": "installer/vbcable",
+        "to": "vbcable"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "license": "installer/license.txt",
+      "include": "installer/vbcable.nsh",
+      "createDesktopShortcut": true,
+      "runAfterFinish": true
+    }
   }
 }

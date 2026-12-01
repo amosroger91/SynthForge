@@ -1,6 +1,7 @@
 // Does a chord reach the firmware? Plays C4 alone, then C4+E4+G4, through the shell's MIDI
 // path into a firmware, and looks for each note's pitch in the emulator's audio output.
 //   npx electron scripts/poly-check.cjs [firmware id]     (default fm106, a 6-voice Juno)
+process.env.FWSYNTH_TEST = "1";
 const { app } = require("electron");
 const fw = process.argv.slice(2).find((a) => !a.startsWith("-") && !a.endsWith(".cjs")) || "fm106";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

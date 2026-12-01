@@ -1,0 +1,38 @@
+fwsynth
+=======
+
+fwsynth plays the M-VAVE FM-1 community firmwares and a DX7 from an Akai MPK Mini.
+
+
+Included software
+-----------------
+
+VB-CABLE Virtual Audio Device, by VB-Audio Software (Vincent Burel)
+  Donationware. https://vb-audio.com/Cable/  ·  www.vb-cable.com
+  fwsynth installs VB-CABLE so other programs can record it: fwsynth plays into
+  "CABLE Input", and Audacity, a DAW or OBS records from "CABLE Output".
+  VB-CABLE is VB-Audio's software, shipped unchanged. If it is useful to you,
+  please support VB-Audio with a donation: https://vb-audio.com/Cable/
+  If VB-CABLE is already installed, setup leaves it as it is. Uninstalling
+  fwsynth leaves VB-CABLE installed. Remove it with VB-Audio's own setup.
+
+fm1-emu, by Joakim Eriksson. MIT License.
+  https://github.com/joakimeriksson/fm1-emu
+  Emulates the M-VAVE FM-1 to run its firmwares.
+
+dx7-synth-js, by Matt Montag. MIT License.
+  https://github.com/mmontag/dx7-synth-js
+
+Firmwares are downloaded from their authors when you pick them, and each keeps
+its own license (shown in the app beside the firmware).
+
+
+fwsynth
+-------
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { guessFromAbout, countSounding, learn, badge, limitOf, judgeable, hz } from "../app/voices.js";
+import { guessFromAbout, countSounding, learn, badge, limitOf, judgeable, hz, markMono } from "../app/voices.js";
 
 test("guesses from catalog descriptions", () => {
   assert.equal(guessFromAbout("A monophonic analog-style bass synth with a step sequencer").kind, "mono");
@@ -37,4 +37,11 @@ test("learns mono, a voice limit, or poly", () => {
   assert.deepEqual([four.kind, four.voices, badge(four).text], ["poly", 4, "POLY · 4"]);
   assert.equal(badge(null).text, "VOICES ?");
   assert.equal(learn(mono, null), mono, "no measurement changes nothing");
+});
+
+test("the Mono button wins, both ways", () => {
+  assert.equal(limitOf(markMono(true)), 1);
+  assert.equal(badge(markMono(true)).text, "MONO");
+  assert.equal(limitOf(markMono(false)), Infinity);
+  assert.match(badge(markMono(false)).title, /set by you/);
 });

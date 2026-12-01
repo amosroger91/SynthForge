@@ -5,3 +5,7 @@ app/dx7/bundle.js
 smoke.png
 smoke-fm1.png
 smoke-voices.png
+trace-*.png
+dist/
+installer/vbcable/*
+!installer/vbcable/README.md
