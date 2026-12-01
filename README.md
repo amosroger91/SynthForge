@@ -20,7 +20,8 @@ A desktop synth and live rig, played from **any MIDI controller** (a keyboard, p
   (**AUX IN** in the sound bar). The synth keeps playing through its chain at the same time, or switch **SYNTH** off
   to use SynthForge as a guitar rig. **SYNTH / AUX IN** at the left of the sound bar picks which chain you edit.
 - **Performance presets:** one preset holds everything: the engine, the firmware or DX7 patch, the MIDI channel, both
-  chains (amp, cab, pedals, levels, aux input) and your controls map.
+  chains (amp, cab, pedals, levels, aux input) and your controls map. DX7 performances include the edited
+  operator parameters, mutes, algorithm, modulation, reverb and voice volume.
 - **Setlists:** put presets in song order. **◀ ▶** (or any switch you bind to Previous / Next preset) walk through the
   songs.
 - **Live mode:** **LIVE** goes full screen with big song tiles, previous / next, master volume and on/off buttons for
@@ -34,20 +35,20 @@ A desktop synth and live rig, played from **any MIDI controller** (a keyboard, p
 
 Run `SynthForge-setup-<version>.exe`, built with `npm run dist` (see below). Setup installs the app and VB-CABLE.
 Windows asks for admin once, and VB-Audio recommends restarting after the driver installs. If you skipped VB-CABLE,
-SynthForge shows **Install recording device** in its header.
+SynthForge shows **Install recording device** in **Setup**.
 
 ## TONE3000 library
 
 **Browse** in the sound bar opens TONE3000's own picker. You sign in, pick a tone, and SynthForge downloads it.
 - **Credits shown:** each tone shows its creator, licence and artwork.
-- **Key needed:** browsing needs a TONE3000 API **publishable key**. Enter it under **🔑 TONE3000 key** in the sound
-  bar. To create one, sign in at <https://www.tone3000.com/settings>. If it asks for a redirect URI, give it
+- **Key needed:** browsing needs a TONE3000 API **publishable key**. Enter it under **🔑 TONE3000 key** in
+  **Setup**. To create one, sign in at <https://www.tone3000.com/settings>. If it asks for a redirect URI, give it
   `http://127.0.0.1:47831/tone3000/callback`.
 - **Never the secret key:** the secret key (`t3k_cs_…`) must never go into the app, and SynthForge refuses it.
 
 ## Controllers and controls
 
-SynthForge listens to every MIDI controller you plug in. **Controllers** in the header lists them; untick one to
+SynthForge listens to every MIDI controller you plug in. **Controllers** in **Setup** lists them; untick one to
 leave it to another program (on Windows, one program at a time can open a MIDI input).
 
 Everything SynthForge can do is an item under **Controls**: the FM-1's buttons and encoders, the DX7's parameters
@@ -62,6 +63,8 @@ preset and live mode. An item lights up while its control is pressed, and shows 
   Next / Previous preset, a pedal's on/off, the amp or the aux input. A binding remembers which controller it came
   from, so two controllers can send the same message without clashing.
 - **Click and drag:** button items press with the mouse; knob items turn by dragging sideways or with the wheel.
+- **Keyboard:** Tab to a control; Enter or Space presses a button. Arrow keys adjust knob items, Page Up/Down
+  take larger steps, and Home/End reach the limits. **Controls** in the header opens the DX7 mapping panel.
 - **The keyboard** at the bottom shows what's held on any controller, with pitch bend, modulation and sustain, and
   plays with the mouse.
 
@@ -76,7 +79,10 @@ Out of the box, the controls start on an Akai MPK Mini's factory layout (knobs C
 - **Knob step:** a controller's knob stops at each end and the FM-1's encoders don't, so turning a knob becomes
   encoder clicks. Knob step sets how many MIDI steps make one click.
 
-**Latency** in the header sets the audio buffer: **lowest** for playing, **balanced** or **safe** if the sound drops
+**Effects** opens the amp, cab, aux settings and pedalboard dock. **Master** and **Notes off** stay in the header.
+**Setup** holds controllers, the MIDI channel, audio routing, the TONE3000 key and offline downloads.
+
+**Latency** in **Setup** sets the audio buffer: **lowest** for playing, **balanced** or **safe** if the sound drops
 out on a busy computer. It uses Windows' shared audio (WASAPI). ASIO drivers and VST3 plugins need a native audio
 engine, which isn't part of SynthForge yet.
 
@@ -101,8 +107,9 @@ npm start
 
 **Tests:**
 - `npm test` covers the controls mapping, chords and voice counting.
-- `npx electron scripts/ui-check.cjs` drives the controls menu, learning, the keyboard, presets, setlists, live mode,
-  the aux input and the offline cache.
+- `npm run test:ui` builds DX7 and checks edited-voice recall, stable sliders, controls, shared notes, the small-window
+  layout, setlists, live mode, a fake aux input and offline worker activation. It uses an isolated profile and exits
+  with a failure status when an assertion fails or a renderer reports an error.
 - `npx electron scripts/smoke.cjs [fm1]` drives the app.
 - `scripts/fx-check.cjs <model.nam> <ir.wav>` measures the amp/cab/master chain, and `scripts/pedal-check.cjs` the pedalboard.
 - `scripts/key-check.cjs` checks the TONE3000 key field, and `scripts/t3k-check.cjs` checks its sign-in callback.

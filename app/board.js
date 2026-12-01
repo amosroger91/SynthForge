@@ -6,6 +6,7 @@
 import { PEDALS, PEDAL_ORDER, defaults, toValue, toPos, format, newId } from "./pedals.js";
 import { ART } from "./pedal-art.js";
 import { paintRig, drawCables } from "./rig.js";
+import { setOpen, isOpen } from "./sections.js";
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -203,9 +204,14 @@ export function initBoard({ LS, say, get, set, onLearn, chain }) {
   $("#boardclear").addEventListener("click", () => { commit({ pre: [], post: [] }); say("Board cleared."); });
 
   // ---------------------------------------------------------------- open / closed
-  const show = (open) => { $("#board").hidden = !open; $("#pedalsbtn").setAttribute("aria-pressed", String(open)); LS.set("boardOpen", open); if (open) requestAnimationFrame(drawCables); };
-  $("#pedalsbtn").addEventListener("click", () => show($("#board").hidden));
-  show(LS.get("boardOpen", false));
+  // the board is a section of its own (sections.js); PEDALS in the header opens it and brings it into view
+  const show = (open) => setOpen("board", open, { reveal: true });
+  const pressed = () => $("#pedalsbtn").setAttribute("aria-pressed", String(isOpen("board")));
+  $("#pedalsbtn").addEventListener("click", () => show(!isOpen("board") || !inView()));
+  const inView = () => { const r = $("#sec-board").getBoundingClientRect(), d = $("#deck").getBoundingClientRect(); return r.top >= d.top - 4 && r.top < d.bottom - 80; };
+  document.addEventListener("section", (e) => { if (e.detail.id === "board") { pressed(); if (e.detail.open) requestAnimationFrame(drawCables); } });
+  document.addEventListener("sectiondone", (e) => { if (e.detail.id === "board" && e.detail.open) drawCables(); });
+  pressed();
 
   // ---------------------------------------------------------------- from a controller
   // the targets the controls map can point at, with their labels
@@ -228,5 +234,5 @@ export function initBoard({ LS, say, get, set, onLearn, chain }) {
   }
 
   render();
-  return { render, targets, control, add, toggle, setParam, paintRig: () => paintRig(chain()) };
+  return { render, targets, control, add, toggle, setParam, show, paintRig: () => paintRig(chain()) };
 }

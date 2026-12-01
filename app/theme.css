@@ -1,0 +1,8 @@
+:root {
+  --bg: #121418; --panel: #1b1e24; --panel2: #262a32; --line: #353b45; --text: #e7e9ee; --dim: #8b93a1;
+  --accent: #ff9f1c; --on: #3ddc97; --learn: #4cc9f0; --red: #ff4d5e;
+  --body: #202227; --body2: #2b2e35; --pad: #3a3d45;
+  color-scheme: dark;
+}
+
+:focus-visible { outline: 2px solid var(--learn); outline-offset: 3px; }

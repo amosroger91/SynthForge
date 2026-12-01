@@ -13,6 +13,8 @@ import { identify, suggest, voice, noteName, NOTE_NAMES } from "./chords.js";
 import { initSound } from "./sound.js";
 import { initPerf } from "./perf.js";
 import { initOffline } from "./offline.js";
+import { HeldNotes } from "./notes.js";
+import { initSections, summary, isOpen } from "./sections.js";
 import { guessFromAbout, countSounding, learn as learnVoices, badge, limitOf, markMono } from "./voices.js";
 
 const $ = (s) => document.querySelector(s);
@@ -21,6 +23,11 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem("fwsynth." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem("fwsynth." + k, JSON.stringify(v)); } catch { /* private window */ } },
 };
+
+initSections();
+$("#settingsbtn").addEventListener("click", () => $("#settingsdlg").showModal());
+$("#settingsclose").addEventListener("click", () => $("#settingsdlg").close());
+$("#panicbtn").addEventListener("click", allNotesOff);
 
 let mode = LS.get("mode", "fm1");
 if (!MODES[mode]) mode = "fm1";
@@ -45,15 +52,23 @@ let sound = null, perf = null;             // (sound.js, perf.js: made further d
 // ---------------------------------------------------------------- engine iframe
 const post = (m, transfer) => frame.contentWindow?.postMessage({ source: "fwsynth", ...m }, location.origin, transfer);
 async function exists(url) { try { return (await fetch(url, { method: "HEAD" })).ok; } catch { return false; } }
+let loadGeneration = 0;
 async function load() {
-  const src = mode === "fm1" ? "fm1/index.html" : "dx7/index.html";
+  const generation = ++loadGeneration, requestedMode = mode;
+  allNotesOff();
+  const src = requestedMode === "fm1" ? "fm1/index.html" : "dx7/index.html";
   const ok = await exists(src);
-  frame.src = ok ? src + (mode === "fm1" ? "?autostart=1" : "") : "missing.html?mode=" + mode;
+  if (generation !== loadGeneration) return;
+  const loaded = new Promise((resolve) => frame.addEventListener("load", resolve, { once: true }));
+  frame.src = ok ? src + (requestedMode === "fm1" ? "?autostart=1" : "") : "missing.html?mode=" + requestedMode;
   document.body.classList.toggle("nobuild", !ok);
   if (mode === "fm1") $("#lcdnote").textContent = ok ? "starting…" : "the emulator isn't built: npm run build:fm1";
+  await loaded;
+  if (!ok) throw new Error("The selected engine isn't built.");
 }
 
 function setMode(m) {
+  allNotesOff();
   mode = m;
   LS.set("mode", m);
   rel = new Relative(rel.step);
@@ -64,9 +79,14 @@ function setMode(m) {
   renderMenu();
   updateChords();
   loadCh();
-  load();
+  return load();
 }
-for (const b of document.querySelectorAll("#modes button")) b.addEventListener("click", () => mode !== b.dataset.mode && setMode(b.dataset.mode));
+for (const b of document.querySelectorAll("#modes button")) b.addEventListener("click", () => mode !== b.dataset.mode && setMode(b.dataset.mode).catch((e) => { hint.textContent = e.message; }));
+
+// The DX7 page takes the height its content needs (its own Voice / Operators sections fold too,
+// and it posts its height), so the deck scrolls as one page. The firmware's page keeps its fixed
+// off-screen size.
+frame.addEventListener("load", () => { frame.style.height = ""; });
 
 // ---------------------------------------------------------------- from the engine
 const lcd = $("#lcd").getContext("2d");
@@ -76,7 +96,7 @@ for (let p = 0; p < 65536; p++) {
   const r = Math.round(((p >> 11) * 255) / 31), g = Math.round((((p >> 5) & 63) * 255) / 63), b = Math.round(((p & 31) * 255) / 31);
   RGBA[p] = 0xff000000 | (b << 16) | (g << 8) | r;
 }
-let dx7Patch = null, pendingFw = null, pendingDx7 = null;
+let dx7Patch = null;
 addEventListener("message", (e) => {
   const m = e.data;
   if (e.origin !== location.origin || !m) return;
@@ -87,14 +107,12 @@ addEventListener("message", (e) => {
       $("#lcdnote").textContent = "";
     } else if (m.type === "leds") { leds = m.leds; paintStates(); }
     else if (m.type === "status") $("#emustatus").textContent = m.text;
-    else if (m.type === "firmwares") {
-      if (pendingFw && m.value !== pendingFw && m.options.some((o) => o.value === pendingFw)) { post({ type: "fw", id: pendingFw }); pendingFw = null; }
-      else { if (m.value === pendingFw) pendingFw = null; fillFirmwares(m); }
-    }
+    else if (m.type === "firmwares") fillFirmwares(m);
+  } else if (m.source === "dx7" && m.type === "height") {
+    if (mode === "dx7" && e.source === frame.contentWindow) frame.style.height = Math.ceil(m.height) + "px";
   } else if (m.source === "dx7" && m.type === "status") {
-    dx7Patch = { bank: m.bank, preset: m.preset };
+    dx7Patch = m.patch || { bank: m.bank, preset: m.preset };
     const parts = (m.text || "").split(" · "); dx7Bank = parts[0] || ""; dx7Name = (parts[1] || "").trim();
-    if (pendingDx7) { const p = pendingDx7; pendingDx7 = null; if (p.bank !== m.bank || p.preset !== m.preset) post({ type: "choose", ...p }); }
     if (!armed && !document.body.classList.contains("over")) hint.textContent = m.text;
   }
 });
@@ -166,11 +184,15 @@ $("#step").addEventListener("change", (e) => {
 // the audio buffer both engines open their AudioContext with (the FM-1 page's own setting)
 const latSel = $("#latency");
 latSel.value = (() => { try { return localStorage.getItem("fm1.latency") || "interactive"; } catch { return "interactive"; } })();
-latSel.addEventListener("change", () => {
+latSel.addEventListener("change", async () => {
+  const patch = mode === "dx7" ? frame.contentWindow?.fwsynthDx7?.snapshot() : null;
   try { localStorage.setItem("fm1.latency", latSel.value); } catch {}
   hint.textContent = `Latency: ${latSel.selectedOptions[0].text}. Restarting the engine…`;
   latSel.blur();
-  load();
+  try {
+    await load();
+    if (patch) { await engineReady(() => !!frame.contentWindow?.fwsynthDx7?.snapshot()); frame.contentWindow.fwsynthDx7.restore(patch); }
+  } catch (e) { hint.textContent = e.message; }
 });
 
 // ---------------------------------------------------------------- MIDI in: every controller at once
@@ -181,7 +203,11 @@ const offIns = new Set(LS.get("inputs.off", []));
 function connect() {
   if (!access) return;
   const ins = [...access.inputs.values()];
-  for (const i of ins) i.onmidimessage = offIns.has(i.name) ? null : (e) => handle(Array.from(e.data), i.name);
+  for (const i of ins) i.onmidimessage = offIns.has(i.name) ? null : (e) => handle(Array.from(e.data), i.name, i.id);
+  const enabled = new Set(ins.filter((i) => !offIns.has(i.name)).map((i) => i.id));
+  for (const source of new Set([...noteTracker.owners.values()].map((o) => o.source))) {
+    if (source !== "screen" && !enabled.has(source)) releaseSource(source);
+  }
   const on = ins.filter((i) => !offIns.has(i.name));
   $("#ctlcount").textContent = on.length ? `(${on.length})` : "(none)";
   const menu = $("#ctlmenu");
@@ -203,7 +229,7 @@ if (navigator.requestMIDIAccess) {
 } else hint.textContent = "no Web MIDI here";
 
 let actOff = 0;
-function handle(bytes, dev = "") {
+function handle(bytes, dev = "", source = dev) {
   if (!bytes.length || bytes[0] >= 0xf8) return;          // clock, active sensing
   $("#act").classList.add("on");
   clearTimeout(actOff);
@@ -213,22 +239,31 @@ function handle(bytes, dev = "") {
   const m = match([binds[mode], binds.all], bytes, dev);
   lastIn(bytes, dev, m);
   if (m) return run(m);
-  through(bytes);
+  through(bytes, source);
 }
 // a message no control is bound to: it plays (notes, bend, mod, sustain...)
-function through(bytes) {
+function through(bytes, source = "screen") {
   const st = bytes[0] & 0xf0;
   if (st === 0xe0) wheel("bend", ((bytes[2] << 7) | bytes[1]) / 8192 - 1);
   if (st === 0xb0 && bytes[1] === 1) wheel("mod", bytes[2] / 127);
   if (st === 0xb0 && bytes[1] === 64) $("#sustain").classList.toggle("lit", bytes[2] >= 64);
-  if (st === 0x90 || st === 0x80) noteShown(bytes[1], st === 0x90 && bytes[2] > 0);
+  if (st === 0x90 || st === 0x80) {
+    // DX7 is one part: its vendor engine releases by pitch, not by channel.
+    // Fold its musical channels together; keep its ignored drum channel separate.
+    const channel = mode === "fm1" && panelKeys ? 1 : mode === "dx7"
+      ? ((midiCh ? midiCh - 1 : bytes[0] & 15) === 9 ? 10 : 1) : midiCh;
+    const result = noteTracker.process(bytes, source, channel);
+    noteShown(bytes[1], result.held);
+    if (!result.forward) return;
+    bytes = result.bytes;
+  }
   if (mode === "fm1" && panelKeys && (st === 0x90 || st === 0x80)) {
     const id = fm1KeyId(bytes[1]);
     if (id >= 0) post({ type: "key", id, down: st === 0x90 && bytes[2] > 0 });
     return;
   }
   bytes = bytes.slice();
-  if (midiCh && bytes[0] < 0xf0) bytes[0] = (bytes[0] & 0xf0) | (midiCh - 1);
+  if (midiCh && bytes[0] < 0xf0 && st !== 0x90 && st !== 0x80) bytes[0] = (bytes[0] & 0xf0) | (midiCh - 1);
   post({ type: "midi", bytes });
   if (mode === "fm1" && st === 0x90 && bytes[2] > 0) checkHeard((bytes[0] & 15) + 1);
 }
@@ -304,23 +339,48 @@ function item({ id, label, type }) {
   const b = bindOf(id);
   const mi = el("button", `mi ${type}` + (b ? "" : " unbound") + (armed === id ? " armed" : ""));
   mi.dataset.t = id;
+  mi.type = "button";
   mi.append(el("span", "l", label), el("small", "b", bindText(b)));
-  if (type === "knob") { const bar = el("i", "bar"); mi.append(bar); if (vals[id] != null) mi.style.setProperty("--v", vals[id] / 127); }
+  if (type === "knob") {
+    const bar = el("i", "bar"); mi.append(bar); if (vals[id] != null) mi.style.setProperty("--v", vals[id] / 127);
+    mi.setAttribute("role", "slider"); mi.setAttribute("aria-label", label);
+    mi.setAttribute("aria-valuemin", "0"); mi.setAttribute("aria-valuemax", "127"); mi.setAttribute("aria-valuenow", vals[id] ?? 64);
+  }
   mi.title = `${label}: ${bindText(b)}${b?.dev ? " on " + b.dev : ""}\n${type === "knob" ? "Drag sideways or use the wheel to turn it." : "Click to press it."} Right-click: bind it to your controller.`;
   mi.addEventListener("contextmenu", (e) => { e.preventDefault(); arm(id); });
+  let pointerHandled = false;
+  mi.addEventListener("click", (e) => {
+    // A pointer gesture already pressed/released the control. Keyboard and
+    // assistive activation arrive as clicks without a pointer-down.
+    if (pointerHandled && e.detail) return;
+    if (learning) { arm(id); return; }
+    if (type === "button") {
+      run({ target: id, down: true });
+      setTimeout(() => run({ target: id, down: false }), 90);
+    }
+  });
+  if (type === "knob") mi.addEventListener("keydown", (e) => {
+    const delta = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[e.key];
+    if (delta === undefined && e.key !== "Home" && e.key !== "End") return;
+    e.preventDefault();
+    if (learning) { arm(id); return; }
+    const value = e.key === "Home" ? 0 : e.key === "End" ? 127 : Math.min(127, Math.max(0, (vals[id] ?? 64) + delta));
+    run({ target: id, value });
+  });
   mi.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
+    pointerHandled = true;
     if (learning) { arm(id); return; }
     mi.setPointerCapture(e.pointerId);
     if (type === "button") {
       run({ target: id, down: true });
-      const up = () => { mi.removeEventListener("pointerup", up); mi.removeEventListener("pointercancel", up); run({ target: id, down: false }); };
+      const up = () => { mi.removeEventListener("pointerup", up); mi.removeEventListener("pointercancel", up); run({ target: id, down: false }); setTimeout(() => { pointerHandled = false; }, 0); };
       mi.addEventListener("pointerup", up); mi.addEventListener("pointercancel", up);
     } else {
       const x0 = e.clientX, v0 = vals[id] ?? 64;
       const move = (ev) => run({ target: id, value: Math.max(0, Math.min(127, Math.round(v0 + (ev.clientX - x0) / 2))) });
-      const up = () => { mi.removeEventListener("pointermove", move); mi.removeEventListener("pointerup", up); };
-      mi.addEventListener("pointermove", move); mi.addEventListener("pointerup", up);
+      const up = () => { mi.removeEventListener("pointermove", move); mi.removeEventListener("pointerup", up); mi.removeEventListener("pointercancel", up); setTimeout(() => { pointerHandled = false; }, 0); };
+      mi.addEventListener("pointermove", move); mi.addEventListener("pointerup", up); mi.addEventListener("pointercancel", up);
     }
   });
   if (type === "knob") mi.addEventListener("wheel", (e) => { e.preventDefault(); run({ target: id, value: Math.max(0, Math.min(127, (vals[id] ?? 64) + (e.deltaY < 0 ? 3 : -3))) }); }, { passive: false });
@@ -329,7 +389,7 @@ function item({ id, label, type }) {
 // a control fired: its item lights (held while a button is down; a flash for a knob)
 function light(t, value, down) {
   const mi = itemOf(t);
-  if (value != null) { vals[t] = value; mi?.style.setProperty("--v", value / 127); }
+  if (value != null) { vals[t] = value; mi?.style.setProperty("--v", value / 127); mi?.setAttribute("aria-valuenow", value); }
   if (!mi) return;
   if (typeOf(t) === "knob") {
     mi.classList.add("hit"); clearTimeout(mi._t); mi._t = setTimeout(() => mi.classList.remove("hit"), 250);
@@ -348,6 +408,7 @@ function paintStates() {
     else if (st && t === "g:aux") on = st.aux;
     else if (t === "g:live") on = document.body.classList.contains("live");
     mi.classList.toggle("lit", on);
+    if (typeOf(t) !== "knob") mi.setAttribute("aria-pressed", String(on));
     mi.classList.toggle("red", on && red);
   }
   if (st && vals["g:master"] == null) itemOf("g:master")?.style.setProperty("--v", st.master / 150);
@@ -410,7 +471,24 @@ function learnPedal(target) { arm(target); }
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const NKEYS = 61;
 let base = 36;
-const held = new Set();
+const noteTracker = new HeldNotes(), held = noteTracker.notes;
+function releaseSource(source) {
+  const before = [...held];
+  for (const bytes of noteTracker.release(source)) {
+    if (mode === "fm1" && panelKeys) { const id = fm1KeyId(bytes[1]); if (id >= 0) post({ type: "key", id, down: false }); }
+    else post({ type: "midi", bytes });
+  }
+  for (const n of before) noteShown(n, held.has(n));
+}
+function allNotesOff() {
+  releaseSource();
+  for (let channel = 0; channel < 16; channel++) {
+    post({ type: "midi", bytes: [0xb0 | channel, 64, 0] });
+    post({ type: "midi", bytes: [0xb0 | channel, 123, 0] });
+  }
+  if (mode === "dx7") post({ type: "action", name: "panic" });
+  mouseNote = null; $("#sustain").classList.remove("lit");
+}
 let mouseNote = null;
 function renderKeys() {
   const box = $("#keys");
@@ -438,8 +516,10 @@ function mousePlay(n) {
 $("#keys").addEventListener("pointerdown", (e) => { const k = e.target.closest("[data-note]"); if (!k || e.button) return; e.preventDefault(); mousePlay(Number(k.dataset.note)); });
 $("#keys").addEventListener("pointerover", (e) => { if (mouseNote == null || !e.buttons) return; const k = e.target.closest("[data-note]"); if (k) mousePlay(Number(k.dataset.note)); });
 addEventListener("pointerup", () => mousePlay(null));
+addEventListener("pointercancel", () => mousePlay(null));
+addEventListener("blur", () => mousePlay(null));
 function noteShown(n, on) {
-  if (on) held.add(n); else held.delete(n);
+  // Ownership is updated by HeldNotes; only paint the aggregate here.
   if (on && (n < base || n >= base + NKEYS)) {
     while (n < base) base -= 12;
     while (n >= base + NKEYS) base += 12;
@@ -504,7 +584,7 @@ function checkHeard(ch) {
     let p = 0;
     for (const v of d) if (Math.abs(v) > p) p = Math.abs(v);
     if (p < 1e-4 && !document.body.classList.contains("over") && sound.state().synthOn)
-      hint.textContent = `No sound from ${$("#fwname").textContent} on MIDI channel ${ch}. Try another Ch at the top: it's remembered for this firmware.`;
+      hint.textContent = `No sound from ${$("#fwname").textContent} on MIDI channel ${ch}. Try another channel in Setup: it's remembered for this firmware.`;
     else if (hint.textContent.startsWith("No sound")) hint.textContent = "";
   }, 450);
 }
@@ -693,6 +773,24 @@ setInterval(() => { // the firmware or patch changed: relabel the cable
 }, 500);
 sound = initSound({ LS, hint, frame, onLearn: learnPedal, source: boardSource });
 sound.onChange = () => paintStates();
+// what each folded section is set to, on its title bar
+const pick = (sel) => sel?.selectedOptions?.[0]?.text?.trim() || "";
+const slot = (k, name) => {
+  const s = $(`#slot-${k}`);
+  return s.querySelector(".power").getAttribute("aria-pressed") === "true" ? `${name} ${pick(s.querySelector(".pick")) || "on"}` : `${name} off`;
+};
+function summarize() {
+  const set = $("#setsel").value ? pick($("#setsel")) : "";
+  summary("perf", [$("#perfnow").textContent.trim(), set ? "setlist " + set : ""].filter((x) => x && x !== "–").join(" · ") || "no preset loaded");
+  summary("fw", $("#fwname").textContent !== "–" ? $("#fwname").textContent + " · " + $("#fwbar .vbadge").textContent : "");
+  summary("engine", [dx7Name, dx7Bank].filter(Boolean).join(" · ") + " · 6 operators");
+  const edit = $("#chainsel .on")?.textContent || "SYNTH";
+  summary("amp", `${edit} chain · ${slot("nam", "Amp")} · ${slot("ir", "Cab")}` + ($("#auxon").getAttribute("aria-pressed") === "true" ? " · aux in on" : ""));
+  const peds = [...document.querySelectorAll("#board .pedal")], on = peds.filter((p) => p.classList.contains("on"));
+  summary("board", peds.length ? `${on.length} of ${peds.length} on` + (on.length ? " · " + on.map((p) => p.querySelector(".model")?.textContent || "").filter(Boolean).slice(0, 5).join(" → ") : "") : "no pedals yet");
+  summary("controls", `${document.querySelectorAll("#menu .mi:not(.unbound)").length} bound · last: ${$("#lastin").textContent}`);
+}
+setInterval(summarize, 400); summarize();
 // the pedals' knobs and footswitches (both chains), as menu items
 function syncPedalTargets() {
   const t = sound.targets(), key = JSON.stringify(t);
@@ -705,22 +803,32 @@ setInterval(syncPedalTargets, 300);
 
 // a performance preset: everything you hear and how you play it
 const capture = () => JSON.parse(JSON.stringify({
-  mode, fw: fwId, ch: midiCh, dx7: dx7Patch, binds, sound: sound.snapshot(),
+  mode, fw: fwId, ch: midiCh, dx7: mode === "dx7" ? frame.contentWindow?.fwsynthDx7?.snapshot() || dx7Patch : dx7Patch, binds, sound: sound.snapshot(),
 }));
+function engineReady(test) {
+  return new Promise((resolve, reject) => {
+    const finish = (error) => { clearTimeout(timer); removeEventListener("message", check); error ? reject(error) : resolve(); };
+    const check = () => { try { if (test()) finish(); } catch { /* iframe is navigating */ } };
+    const timer = setTimeout(() => finish(new Error("The synth took too long to become ready.")), 15000);
+    addEventListener("message", check); check();
+  });
+}
 async function restore(d) {
+  allNotesOff();
   if (d.binds) { for (const k of Object.keys(binds)) binds[k] = d.binds[k] || (k === "all" ? {} : startingBinds(k)); saveBinds(); }
   if (d.mode === "fm1" && d.fw) LS.set("midich.fw." + d.fw, d.ch ?? 0);
   if (d.mode === "dx7") LS.set("midich.dx7", d.ch ?? 0);
-  await sound.restore(d.sound);
-  if (d.mode && d.mode !== mode) {
-    if (d.mode === "fm1") pendingFw = d.fw || null; else pendingDx7 = d.dx7 || null;
-    setMode(d.mode);
-  } else {
-    if (mode === "fm1" && d.fw && d.fw !== fwId) { $("#lcdnote").textContent = "loading…"; post({ type: "fw", id: d.fw }); }
-    if (mode === "dx7" && d.dx7) post({ type: "choose", ...d.dx7 });
-    loadCh();
-    renderMenu();
+  if (d.mode && d.mode !== mode) await setMode(d.mode);
+  if (mode === "dx7" && d.dx7) {
+    await engineReady(() => !!frame.contentWindow?.fwsynthDx7?.snapshot());
+    frame.contentWindow.fwsynthDx7.restore(d.dx7);
   }
+  if (mode === "fm1" && d.fw) {
+    await engineReady(() => fwSel.options.length > 1);
+    if (d.fw !== fwId) { $("#lcdnote").textContent = "loading…"; post({ type: "fw", id: d.fw }); await engineReady(() => fwId === d.fw); }
+  }
+  await sound.restore(d.sound);
+  loadCh(); renderMenu();
 }
 const liveToggles = () => {
   const st = sound.state();
@@ -737,7 +845,7 @@ initOffline({ say: (t) => { hint.textContent = t; } });
 
 syncPedalTargets();
 renderKeys();
-setMode(mode);
+setMode(mode).catch((e) => { hint.textContent = e.message; });
 // (the test scripts play through this, as a controller would)
 window.fwsynth = { handle, measureVoices, board: () => sound.board, binds: () => binds, perf: () => perf, sound: () => sound,
   fx: () => sound.status(), addFile: (f, k) => sound.addFile(f, k),

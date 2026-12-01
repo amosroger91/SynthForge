@@ -1,93 +1,200 @@
-// The controls menu, learning from any controller, the keyboard, performance presets, setlists,
-// live mode, the aux input and the offline cache, in the real app.
-//   npx electron scripts/ui-check.cjs          (saves ui-check.png and ui-live.png)
-process.env.FWSYNTH_TEST = "1";
-const { app } = require("electron");
-app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion"); // keep painting when covered
-app.commandLine.appendSwitch("disable-background-timer-throttling");
-app.commandLine.appendSwitch("disable-renderer-backgrounding");
-app.commandLine.appendSwitch("use-fake-device-for-media-stream"); // an audio input to test the aux with
-const fs = require("node:fs");
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// End-to-end regressions in an isolated Electron profile. Uses a fake audio input.
+//   npm run test:ui
+process.env.FWSYNTH_TEST = '1';
+const { app } = require('electron');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+app.commandLine.appendSwitch('use-fake-device-for-media-stream');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+const profile = fs.mkdtempSync(path.join(app.getPath('temp'), 'synthforge-ui-'));
 const errors = [];
-app.on("web-contents-created", (_e, wc) => wc.on("console-message", (_ev, level, msg, line, src) => { if (level >= 3) errors.push(`${src}:${line} ${msg}`); }));
-require("../main.cjs");
-let started = false;
-app.on("browser-window-created", (_e, win) => win.webContents.once("did-finish-load", async () => {
-  if (started) return; started = true;
-  const wc = win.webContents, js = (s) => wc.executeJavaScript(s);
-  wc.setBackgroundThrottling(false);
-  const shot = async (name) => { win.moveTop(); await sleep(600); let img; for (let i = 0; i < 10 && (!img || img.isEmpty()); i++) { if (i) await sleep(400); img = await wc.capturePage(); } fs.writeFileSync(name, img.toPNG()); };
-  try {
-    await js(`indexedDB.deleteDatabase("fwsynth"); localStorage.clear(); localStorage.setItem("fwsynth.mode", '"fm1"'); location.reload()`).catch(() => {});
-    await sleep(12000);
-    const $t = (s) => js(`document.querySelector(${JSON.stringify(s)})?.textContent`);
-    console.log("title:", await js("document.title"), "· groups:", await js(`[...document.querySelectorAll("#menu .grp h4")].map((h) => h.textContent).join(", ")`));
-    console.log("ENV item:", await $t('.mi[data-t="btn:4"]'));
-    // an MPK pad (note 36 ch 10) -> ENV: the item is held down, and the last-input line says so
-    await js(`fwsynth.handle([0x99, 36, 100], "MPK mini")`); await sleep(100);
-    console.log("pad down -> ENV item down:", await js(`document.querySelector('.mi[data-t="btn:4"]').classList.contains("down")`), "·", await $t("#lastin"));
-    await js(`fwsynth.handle([0x89, 36, 0], "MPK mini")`);
-    // a controller with other pads: unbound note -> plays; learn it onto FX via right-click
-    await js(`fwsynth.handle([0x90, 44, 100], "Other pads"); fwsynth.handle([0x80, 44, 0], "Other pads")`);
-    console.log("unbound pad:", await $t("#lastin"));
-    await js(`document.querySelector('.mi[data-t="btn:2"]').dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }))`);
-    console.log("arming:", await $t("#hint"));
-    await js(`fwsynth.handle([0x90, 44, 100], "Other pads")`); await sleep(100);
-    console.log("learned:", await $t("#hint"), "· binding", JSON.stringify(await js(`fwsynth.binds().fm1["btn:2"]`)));
-    await js(`fwsynth.handle([0x80, 44, 0], "Other pads"); fwsynth.handle([0x90, 44, 100], "Other pads")`); await sleep(100);
-    console.log("pad now -> FX:", await $t("#lastin"), "· same note from another device:", await js(`fwsynth.handle([0x80, 44, 0], "Other pads"); fwsynth.handle([0x90, 44, 100], "Keys"); document.querySelector("#lastin").textContent`));
-    // a foot controller's program change -> next preset
-    await js(`document.querySelector('.mi[data-t="g:perf:1"]').dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }))`);
-    await js(`fwsynth.handle([0xc0, 3], "Chocolate")`);
-    console.log("foot switch learned:", await $t("#hint"));
-    // keyboard: a mouse click plays a note
-    await js(`(() => { const k = document.querySelector('#keys [data-note="60"]'); k.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 })); })()`); await sleep(100);
-    console.log("keys:", await js(`document.querySelectorAll("#keys .wk").length`), "white ·", "C4 down after click:", await js(`document.querySelector('#keys [data-note="60"]').classList.contains("down")`));
-    await js(`dispatchEvent(new PointerEvent("pointerup"))`);
-    await shot("ui-check.png");
-    // presets: save A (felucca, no pedals), add a pedal and save B, then switch
-    const fw0 = await js(`document.querySelector("#fw").value`);
-    await js(`fwsynth.perf(); document.querySelector("#perfnew").click()`); await sleep(200);
-    await js(`(() => { const d = document.querySelector("#askdlg"); d.querySelector("input").value = "Clean"; d.close("ok"); })()`); await sleep(300);
-    await js(`fwsynth.board().add("post", "delay")`); await sleep(400);
-    await js(`document.querySelector("#perfnew").click()`); await sleep(200);
-    await js(`(() => { const d = document.querySelector("#askdlg"); d.querySelector("input").value = "Delay"; d.close("ok"); })()`); await sleep(300);
-    console.log("presets:", await js(`[...document.querySelectorAll("#perfsel option")].map((o) => o.text).join(" | ")`));
-    await js(`fwsynth.handle([0xc0, 3], "Chocolate")`); await sleep(1200); // -> next (wraps to Clean)
-    console.log("foot switch -> preset:", await js(`document.querySelector("#perfsel").selectedOptions[0].text`), "· pedals now:", await js(`document.querySelectorAll("#board .pedal").length`), "· fw", fw0, "->", await js(`document.querySelector("#fw").value`));
-    // a setlist of the two
-    await js(`document.querySelector("#setedit").click()`); await sleep(200);
-    await js(`document.querySelector("#setadd").click(); document.querySelector("#setadd").click()`);
-    await js(`(() => { const s = [...document.querySelectorAll("#setsongs select")]; const ids = [...document.querySelectorAll("#perfsel option")].filter((o) => o.value).map((o) => o.value);
-      s[0].value = ids[1]; s[0].dispatchEvent(new Event("change")); s[1].value = ids[0]; s[1].dispatchEvent(new Event("change"));
-      const n = [...document.querySelectorAll("#setsongs input")]; n[0].value = "Opener"; n[0].dispatchEvent(new Event("input")); document.querySelector("#setdlg").close(); })()`);
-    await js(`(() => { const s = document.querySelector("#setsel"); s.value = s.options[1].value; s.dispatchEvent(new Event("change")); })()`); await sleep(1200);
-    console.log("setlist:", await $t("#perfnow"), "· pedals", await js(`document.querySelectorAll("#board .pedal").length`));
-    await js(`document.querySelector("#perfnext").click()`); await sleep(1000);
-    console.log("next song:", await $t("#perfnow"), "· pedals", await js(`document.querySelectorAll("#board .pedal").length`));
-    // DX7 preset across a mode switch
-    await js(`document.querySelector('#modes [data-mode="dx7"]').click()`); await sleep(3500);
-    await js(`document.querySelector("#engine").contentWindow.postMessage({ source: "fwsynth", type: "choose", bank: 0, preset: 5 }, location.origin)`); await sleep(500);
-    await js(`document.querySelector("#perfnew").click()`); await sleep(200);
-    await js(`(() => { const d = document.querySelector("#askdlg"); d.querySelector("input").value = "Keys"; d.close("ok"); })()`); await sleep(300);
-    await js(`(() => { const s = document.querySelector("#perfsel"); s.value = s.options[1].value; s.dispatchEvent(new Event("change")); })()`); await sleep(9000);
-    console.log("back to a Community preset: mode", await js(`localStorage.getItem("fwsynth.mode")`), "· fw", await js(`document.querySelector("#fw").value`));
-    await js(`(() => { const s = document.querySelector("#perfsel"); s.value = s.options[3].value; s.dispatchEvent(new Event("change")); })()`); await sleep(4000);
-    console.log("DX7 preset: mode", await js(`localStorage.getItem("fwsynth.mode")`), "· patch", await js(`document.querySelector("#engine").contentWindow.document.querySelector("#preset")?.value`));
-    // aux input (Chromium's fake input device) through its own chain
-    await js(`document.querySelector("#auxon").click()`); await sleep(2500);
-    console.log("aux:", JSON.stringify((await js(`fwsynth.fx()`)).aux), "· input", await js(`document.querySelector("#auxdev").selectedOptions[0]?.text`), "· peak over 2 s", await js(`(async () => { let p = 0; for (let i = 0; i < 40; i++) { p = Math.max(p, document.querySelector("#engine").contentWindow.fwsynthFx.auxLevel()); await new Promise((r) => setTimeout(r, 50)); } return p.toFixed(3); })()`));
-    await js(`document.querySelector('#chainsel [data-chain="aux"]').click(); fwsynth.board().add("pre", "drive")`); await sleep(800);
-    console.log("aux chain pedals:", JSON.stringify((await js(`fwsynth.fx()`)).aux.pedals), "· synth chain pedals:", JSON.stringify((await js(`fwsynth.fx()`)).pedals));
-    // live mode
-    await js(`document.querySelector("#livebtn").click()`); await sleep(800);
-    console.log("live:", await $t("#livesong"), "·", await $t("#livepreset"), "· tiles", await js(`document.querySelectorAll("#livelist .tile").length`), "· toggles", await js(`[...document.querySelectorAll("#livetoggles .ltog")].map((b) => b.textContent).join(",")`));
-    await shot("ui-live.png");
-    await js(`document.querySelector("#liveexit").click()`);
-    // offline cache
-    console.log("service worker:", await js(`navigator.serviceWorker.getRegistration().then((r) => r?.active?.state || "none")`));
-  } catch (e) { console.log("FAILED:", e.message); }
-  console.log(errors.length ? "page errors:\n" + errors.join("\n") : "no page errors");
-  app.exit(0);
-}));
+let checks = 0;
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const watchdog = setTimeout(() => { console.error('FAIL: UI check timed out'); app.exit(1); }, 65000);
+app.on('web-contents-created', (_event, wc) => wc.on('console-message', (_e, level, message) => { if (level >= 3) errors.push(message); }));
+app.on('browser-window-created', (_event, win) => {
+  win.webContents.setAudioMuted(true);
+  win.webContents.setBackgroundThrottling(false);
+  win.webContents.once('did-finish-load', async () => {
+    const wc = win.webContents;
+    const js = source => wc.executeJavaScript(source);
+    const until = async (source, timeout = 15000) => {
+      const end = Date.now() + timeout;
+      while (Date.now() < end) { if (await js(source)) return; await sleep(60); }
+      throw new Error('Timed out waiting for: ' + source);
+    };
+    const check = async (name, fn) => { await fn(); checks++; console.log('PASS:', name); };
+    const snapshot = () => js(`document.querySelector('#engine').contentWindow.fwsynthDx7.snapshot()`);
+    const saveAs = async name => {
+      await js(`document.querySelector('#perfnew').click()`);
+      await until(`!!document.querySelector('#askdlg[open]')`);
+      await js(`document.querySelector('#askdlg input').value=${JSON.stringify(name)};document.querySelector('#askdlg').close('ok')`);
+      await until(`fwsynth.perf().list().some(p=>p.name===${JSON.stringify(name)})`);
+      return js(`document.querySelector('#perfsel').value`);
+    };
+    const shot = async name => {
+      win.moveTop();
+      wc.invalidate();
+      await sleep(500); // let Chromium submit the frame after layout changes
+      const img = await wc.capturePage();
+      assert.ok(!img.isEmpty(), 'screenshot is not empty');
+      fs.writeFileSync(path.join(__dirname, '..', name), img.toPNG());
+    };
+    let failed = false;
+    try {
+      await until(`!!window.fwsynth`);
+      await js(`document.querySelector('#modes [data-mode="dx7"]').click()`);
+      await until(`!!document.querySelector('#engine').contentWindow.fwsynthDx7?.snapshot()`);
+      let edited, editedId;
+      await check('DX7 sliders retain their nodes and focus during edits and MIDI updates', async () => {
+        const result = await js(`(() => {
+          const d=document.querySelector('#engine').contentWindow.document;
+          const s=d.querySelector('#voice [data-param="algorithm"] input'), op=d.querySelector('#ops .op input');
+          s.focus();s.value='32';s.dispatchEvent(new Event('input',{bubbles:true}));
+          const focused=d.activeElement===s;
+          fwsynth.handle([0xb0,3,100], 'Test keyboard');
+          return {connected:s.isConnected,focused,opConnected:op.isConnected};
+        })()`);
+        assert.deepEqual(result, { connected: true, focused: true, opConnected: true });
+        await until(`document.querySelector('#engine').contentWindow.fwsynthDx7.snapshot().params.operators[0].freqFine!==0`);
+        await js(`(() => {const d=document.querySelector('#engine').contentWindow.document;
+          for(const [sel,value] of [['#ops .op [data-param="rate0"] input',17],['#voice [data-param="reverb"] input',61],['#voice [data-param="volume"] input',73]]) {
+            const input=d.querySelector(sel);input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));
+          } d.querySelectorAll('#ops .op button')[2].click();})()`);
+        edited = await snapshot();
+        assert.equal(edited.params.algorithm, 32);
+        assert.equal(edited.params.operators[0].rates[0], 17);
+        assert.equal(edited.params.operators[2].enabled, false);
+      });
+      await check('performance recall restores the edited voice, operator states, and internal mix', async () => {
+        editedId = await saveAs('Edited voice');
+        const saved = await js(`fwsynth.perf().list().find(p=>p.id===${JSON.stringify(editedId)}).data.dx7`);
+        assert.deepEqual(saved.params, edited.params);
+        await js(`document.querySelector('#engine').contentWindow.fwsynthDx7.restore({bank:0,preset:1})`);
+        await js(`fwsynth.perf().load(${JSON.stringify(editedId)})`);
+        const recalled = await snapshot();
+        assert.deepEqual(recalled.params, edited.params); assert.deepEqual(recalled.ui, edited.ui);
+      });
+      await check('latency restart preserves the edited DX7 voice', async () => {
+        await js(`new Promise(resolve=>{document.querySelector('#engine').addEventListener('load',resolve,{once:true});document.querySelector('#latency').dispatchEvent(new Event('change'));})`);
+        await until(`document.querySelector('#engine').contentWindow.fwsynthDx7?.snapshot()?.params.algorithm===32`);
+        assert.deepEqual((await snapshot()).params, edited.params);
+      });
+      await check('saved edited performances survive an app page reload', async () => {
+        const reloaded = new Promise(resolve => wc.once('did-finish-load', resolve));
+        wc.reload(); await reloaded;
+        await until(`!!window.fwsynth && !!document.querySelector('#engine').contentWindow.fwsynthDx7?.snapshot()`);
+        await js(`fwsynth.perf().load(${JSON.stringify(editedId)})`);
+        const recalled = await snapshot();
+        assert.deepEqual(recalled.params, edited.params); assert.deepEqual(recalled.ui, edited.ui);
+      });
+      await check('normal button activation and keyboard knob adjustment work', async () => {
+        const before = (await snapshot()).preset;
+        await js(`document.querySelector('.mi[data-t="preset:1"]').click()`);
+        await until(`document.querySelector('#engine').contentWindow.fwsynthDx7.snapshot().preset===${(before + 1) % 32}`);
+        await js(`(() => {const c=document.querySelector('.mi[data-t="p:algorithm"]');c.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}));})()`);
+        await until(`document.querySelector('#engine').contentWindow.fwsynthDx7.snapshot().params.algorithm===32`);
+        assert.equal(await js(`document.querySelector('.mi[data-t="p:algorithm"]').getAttribute('aria-valuenow')`), '127');
+        win.focus(); wc.focus();
+        await sleep(120); // Windows delivers window activation asynchronously.
+        assert.equal(await js(`document.querySelector('.mi[data-t="preset:1"]').focus();document.activeElement.dataset.t`), 'preset:1');
+        wc.sendInputEvent({type:'keyDown',keyCode:'Return'});
+        wc.sendInputEvent({type:'char',keyCode:'\r'});
+        wc.sendInputEvent({type:'keyUp',keyCode:'Return'});
+        await until(`document.querySelector('#engine').contentWindow.fwsynthDx7.snapshot().preset===${(before + 2) % 32}`);
+      });
+      await check('shared notes stay held until every controller and channel releases', async () => {
+        assert.equal(await js(`(() => {fwsynth.handle([0x90,60,100],'A');fwsynth.handle([0x90,60,100],'B');fwsynth.handle([0x80,60,0],'A');return document.querySelector('#keys [data-note="60"]').classList.contains('down');})()`), true);
+        await js(`fwsynth.handle([0x80,60,0],'B')`);
+        assert.equal(await js(`document.querySelectorAll('#keys .down').length`), 0);
+        assert.equal(await js(`(() => {fwsynth.handle([0x90,64,100],'A');fwsynth.handle([0x91,64,100],'A');fwsynth.handle([0x80,64,0],'A');return document.querySelector('#keys [data-note="64"]').classList.contains('down');})()`), true);
+        await js(`document.querySelector('#panicbtn').click()`);
+        assert.equal(await js(`document.querySelectorAll('#keys .down').length`), 0);
+      });
+      await check('learning remembers the controller and routes only its messages', async () => {
+        await js(`document.querySelector('.mi[data-t="mute:1"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}));fwsynth.handle([0xc0,3],'Foot controller')`);
+        assert.deepEqual(await js(`fwsynth.binds().dx7['mute:1']`), {kind:'pc',ch:0,num:3,dev:'Foot controller'});
+        const on = (await snapshot()).params.operators[0].enabled;
+        await js(`fwsynth.handle([0xc0,3],'Other controller')`);await sleep(80);
+        assert.equal((await snapshot()).params.operators[0].enabled, on);
+        await js(`fwsynth.handle([0xc0,3],'Foot controller')`);
+        await until(`document.querySelector('#engine').contentWindow.fwsynthDx7.snapshot().params.operators[0].enabled===${!on}`);
+      });
+      await check('1280x720 layout leaves room for instrument and Controls, with effects open or closed', async () => {
+        win.setSize(1280,720);await sleep(120);
+        const heights = () => js(`({workspace:document.querySelector('#workspace').clientHeight,controls:document.querySelector('#deck').clientHeight,keyboard:document.querySelector('#kbd').getBoundingClientRect().bottom,viewport:innerHeight})`);
+        const closed = await heights();
+        assert.ok(closed.workspace >= 350, JSON.stringify(closed));
+        assert.ok(closed.controls >= 350, JSON.stringify(closed));
+        await js(`document.querySelector('#pedalsbtn').click();fwsynth.board().add('post','delay')`);await sleep(100);
+        const open = await heights();
+        assert.ok(open.workspace >= 180, JSON.stringify(open));assert.ok(open.controls >= 180, JSON.stringify(open));
+        assert.ok(open.keyboard <= open.viewport + 1, 'keyboard remains in the viewport');
+        assert.equal(await js(`document.querySelector('#sec-board').classList.contains('closed')`), false, 'PEDALS opens the pedalboard section');
+        await js(`document.querySelector('#sec-amp .secbtn').click();document.querySelector('#sec-board .secbtn').click()`);
+        assert.equal(await js(`document.querySelector('#sec-amp').classList.contains('closed') && document.querySelector('#sec-board').classList.contains('closed')`), true);
+        await until(`/of 1 on|1 of 1/.test(document.querySelector('#sec-board .secsum').textContent)`, 3000);
+        assert.equal(await js(`JSON.parse(localStorage.getItem('fwsynth.sec.board'))`), false, 'folded sections are remembered');
+        assert.match(await js(`document.querySelector('#sec-engine .secsum').textContent`), /6 operators/);
+        await js(`document.querySelector('#engine').contentDocument.querySelector('.fold[data-fold="ops"]').click()`);
+        await until(`document.querySelector('#engine').contentDocument.querySelector('#f-ops').classList.contains('closed')`, 2000);
+        await sleep(400);
+        assert.ok(await js(`parseInt(document.querySelector('#engine').style.height) < 400`), 'the DX7 page shrinks when its operators fold');
+        await js(`document.querySelector('#engine').contentDocument.querySelector('.fold[data-fold="ops"]').click()`);
+        await shot('ui-check.png');
+      });
+      await check('Setup exposes routing, controllers and the TONE3000 key dialog', async () => {
+        await js(`document.querySelector('#settingsbtn').click();document.querySelector('#ctlbtn').click()`);
+        assert.equal(await js(`document.querySelector('#settingsdlg').open && !document.querySelector('#ctlmenu').hidden`), true);
+        await js(`document.querySelector('#t3kkeybtn').click()`);
+        assert.equal(await js(`document.querySelector('#t3kkey').open`), true);
+        await js(`document.querySelector('#t3kkey').close();document.querySelector('#settingsclose').click()`);
+      });
+      await check('aux input has a separate working chain', async () => {
+        await js(`document.querySelector('#auxon').click()`);
+        await until(`fwsynth.fx()?.aux?.live===true`);
+        await js(`document.querySelector('#chainsel [data-chain="aux"]').click();fwsynth.board().add('pre','drive')`);
+        const sound = await js(`fwsynth.sound().snapshot()`);
+        assert.equal(sound.chains.aux.board.pre[0].type, 'drive');
+        assert.equal(sound.chains.synth.board.post[0].type, 'delay');
+        await js(`document.querySelector('#auxon').click()`);
+      });
+      await check('setlists switch sounds and Live mode has working song tiles', async () => {
+        const second = await saveAs('Second sound');
+        await js(`document.querySelector('#setedit').click();document.querySelector('#setadd').click();document.querySelector('#setadd').click()`);
+        await js(`(() => {const picks=document.querySelectorAll('#setsongs select');picks[0].value=${JSON.stringify(editedId)};picks[0].dispatchEvent(new Event('change'));picks[1].value=${JSON.stringify(second)};picks[1].dispatchEvent(new Event('change'));document.querySelector('#setdlg').close();const s=document.querySelector('#setsel');s.value=s.options[1].value;s.dispatchEvent(new Event('change'));})()`);
+        await until(`document.querySelector('#perfsel').value===${JSON.stringify(editedId)}`);
+        await js(`document.querySelector('#perfnext').click()`);
+        await until(`document.querySelector('#perfsel').value===${JSON.stringify(second)}`);
+        await js(`document.documentElement.requestFullscreen=()=>Promise.resolve();document.querySelector('#livebtn').click()`);
+        assert.equal(await js(`document.querySelector('#live').hidden`), false);
+        assert.equal(await js(`document.querySelectorAll('#livelist .tile').length`), 2);
+        await shot('ui-live.png');
+        await js(`document.querySelector('#liveexit').click()`);
+      });
+      await check('Community mode runs and a DX7 performance restores across the mode change', async () => {
+        await js(`document.querySelector('#modes [data-mode="fm1"]').click()`);
+        await until(`document.querySelector('#fw').options.length>1 && document.querySelector('#lcdnote').textContent===''`,25000);
+        assert.ok(await js(`document.querySelectorAll('#menu .grp').length>=4`));
+        await js(`fwsynth.perf().load(${JSON.stringify(editedId)})`);
+        assert.deepEqual((await snapshot()).params, edited.params);
+      });
+      await check('offline worker is active and there are no renderer errors', async () => {
+        await until(`navigator.serviceWorker.getRegistration().then(r=>r?.active?.state==='activated')`);
+        assert.deepEqual(errors, []);
+      });
+    } catch(error) {
+      failed = true;console.error('FAIL:', error.stack);
+    } finally {
+      clearTimeout(watchdog);
+      if(errors.length) console.error('Renderer errors:', errors.join('\n'));
+      console.log(`${checks} UI checks passed`);
+      app.exit(failed || errors.length ? 1 : 0);
+    }
+  });
+});
+require('../main.cjs');
+app.setPath('userData', profile);

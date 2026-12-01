@@ -76,6 +76,24 @@ function choose(b, p) {
   LS.set("bank", bank);
   render();
 }
+// A performance owns the edited voice, not just its position in a factory bank.
+function snapshot() {
+  return params && structuredClone({ version: 1, bank, preset, bankName: banks[bank].name, params, ui, op });
+}
+function restore(state) {
+  if (!state || !banks.length) return;
+  const named = banks.findIndex((b) => b.name === state.bankName);
+  choose(named >= 0 ? named : Math.min(Math.max(0, state.bank | 0), banks.length - 1), state.preset | 0);
+  if (state.params) {
+    params = structuredClone(state.params);
+    op = Math.min(5, Math.max(0, state.op | 0));
+    for (const key of ["reverb", "volume"]) if (Number.isFinite(state.ui?.[key])) {
+      ui[key] = Math.min(100, Math.max(0, state.ui[key])); LS.set(key, ui[key]);
+    }
+    applyAll(); mix(); render();
+  }
+}
+window.fwsynthDx7 = { snapshot, restore };
 function setParam(name, v) {
   const o = params.operators[op];
   if (name.startsWith("op.")) {
@@ -121,6 +139,7 @@ addEventListener("message", (e) => {
   else if (m.type === "param" && DX7_RANGES[m.name]) setParam(m.name, scale(m.value, DX7_RANGES[m.name]));
   else if (m.type === "action") action(m.name);
   else if (m.type === "choose") choose(Math.min(Math.max(0, m.bank | 0), banks.length - 1), m.preset | 0); // a performance preset
+  else if (m.type === "restore") restore(m.state);
 });
 
 // ---------------------------------------------------------------- page
@@ -147,6 +166,7 @@ function slider(label, value, lo, hi, on) {
   const l = document.createElement("label");
   l.innerHTML = `<span>${label}</span><input type="range" min="${lo}" max="${hi}" value="${value}"><output>${value}</output>`;
   l.querySelector("input").addEventListener("input", (e) => on(Number(e.target.value)));
+  l.paint = (v) => { l.querySelector("input").value = v; l.querySelector("output").value = v; };
   return l;
 }
 function renderBanks() {
@@ -154,38 +174,53 @@ function renderBanks() {
   s.replaceChildren(...banks.map((b, i) => new Option(b.name, i)));
   s.value = bank;
 }
+const voiceFields = [
+  ["algorithm", "Algorithm", 1, 32], ["feedback", "Feedback", 0, 7],
+  ["lfoSpeed", "LFO speed", 0, 99], ["lfoDelay", "LFO delay", 0, 99],
+  ["lfoPitchModDepth", "LFO pitch", 0, 99], ["lfoAmpModDepth", "LFO amp", 0, 99],
+  ["lfoWaveform", "LFO wave", 0, 5], ["reverb", "Reverb", 0, 100], ["volume", "Volume", 0, 100],
+];
+const voiceControls = new Map(), operatorCards = [];
 function render() {
   if (!params) return;
   $("#bank").value = bank;
   const ps = $("#preset");
-  ps.replaceChildren(...banks[bank].presets.map((p, i) => new Option(`${String(i + 1).padStart(2, "0")} ${p.name.trim()}`, i)));
+  if (ps.dataset.bank !== String(bank)) {
+    ps.replaceChildren(...banks[bank].presets.map((p, i) => new Option(`${String(i + 1).padStart(2, "0")} ${p.name.trim()}`, i)));
+    ps.dataset.bank = bank;
+  }
   ps.value = preset;
   $("#alg").textContent = params.algorithm;
-  const voice = $("#voice");
-  voice.replaceChildren(
-    slider("Algorithm", params.algorithm, 1, 32, (v) => setParam("algorithm", v)),
-    slider("Feedback", params.feedback, 0, 7, (v) => setParam("feedback", v)),
-    slider("LFO speed", params.lfoSpeed, 0, 99, (v) => setParam("lfoSpeed", v)),
-    slider("LFO delay", params.lfoDelay, 0, 99, (v) => setParam("lfoDelay", v)),
-    slider("LFO pitch", params.lfoPitchModDepth, 0, 99, (v) => setParam("lfoPitchModDepth", v)),
-    slider("LFO amp", params.lfoAmpModDepth, 0, 99, (v) => setParam("lfoAmpModDepth", v)),
-    slider("LFO wave", params.lfoWaveform, 0, 5, (v) => setParam("lfoWaveform", v)),
-    slider("Reverb", ui.reverb, 0, 100, (v) => setParam("reverb", v)),
-    slider("Volume", ui.volume, 0, 100, (v) => setParam("volume", v)),
-  );
-  const ops = $("#ops");
-  ops.replaceChildren(...params.operators.map((o, i) => {
+  if (!voiceControls.size) for (const [key, label, lo, hi] of voiceFields) {
+    const control = slider(label, 0, lo, hi, (v) => setParam(key, v));
+    control.dataset.param = key; voiceControls.set(key, control); $("#voice").append(control);
+  }
+  for (const [key, control] of voiceControls) control.paint(key === "reverb" || key === "volume" ? ui[key] : params[key]);
+  if (!operatorCards.length) params.operators.forEach((o, i) => {
     const card = document.createElement("section");
-    card.className = "op" + (i === op ? " sel" : "") + (o.enabled ? "" : " off");
+    card.className = "op"; card.tabIndex = 0; card.setAttribute("aria-label", `Operator ${i + 1}`);
     card.innerHTML = `<header><b>OP${i + 1}</b><span>${ratio(o)}</span><button title="on/off">${o.enabled ? "on" : "off"}</button></header>${envPath(o)}`;
     card.querySelector("button").addEventListener("click", (e) => { e.stopPropagation(); action("mute:" + (i + 1)); });
     card.addEventListener("pointerdown", () => { if (op !== i) { op = i; render(); } });
-    for (const [k, label, lo, hi] of FIELDS)
-      card.append(slider(label, get(o, k), lo, hi, (v) => { op = i; setParam("op." + k, v); }));
-    return card;
-  }));
+    card.addEventListener("focusin", () => { if (op !== i) { op = i; render(); } });
+    const controls = new Map();
+    for (const [k, label, lo, hi] of FIELDS) {
+      const control = slider(label, get(o, k), lo, hi, (v) => { op = i; setParam("op." + k, v); });
+      control.dataset.param = k; controls.set(k, control); card.append(control);
+    }
+    operatorCards.push({ card, controls }); $("#ops").append(card);
+  });
+  operatorCards.forEach(({ card, controls }, i) => {
+    const o = params.operators[i];
+    card.classList.toggle("sel", i === op); card.classList.toggle("off", !o.enabled);
+    card.querySelector("header span").textContent = ratio(o);
+    const mute = card.querySelector("button"); mute.textContent = o.enabled ? "on" : "off";
+    mute.setAttribute("aria-pressed", String(o.enabled)); mute.setAttribute("aria-label", `Operator ${i + 1} enabled`);
+    card.querySelector("svg").outerHTML = envPath(o);
+    for (const [key, control] of controls) control.paint(get(o, key));
+  });
   window.parent.postMessage({ source: "dx7", type: "status",
-    text: `${banks[bank].name} · ${params.name.trim()} · ALG ${params.algorithm} · editing OP${op + 1}`, bank, preset, bankName: banks[bank].name }, location.origin);
+    text: `${banks[bank].name} · ${params.name.trim()} · ALG ${params.algorithm} · editing OP${op + 1}`, bank, preset, bankName: banks[bank].name, patch: snapshot() }, location.origin);
 }
 
 $("#bank").addEventListener("change", (e) => choose(Number(e.target.value), preset));

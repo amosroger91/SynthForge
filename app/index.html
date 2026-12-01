@@ -5,57 +5,78 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SynthForge</title>
 <link rel="icon" href="brand/icon.png">
+<link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="shell.css">
 </head>
 <body>
-<header>
+<header class="app-header">
   <h1 title="SynthForge"><img class="emblem" src="brand/emblem.png" alt=""><img class="wordmark" src="brand/wordmark.png" alt="SynthForge"></h1>
   <nav id="modes">
     <button data-mode="fm1">Community</button>
     <button data-mode="dx7">DX7</button>
   </nav>
-  <div class="pop"><button id="ctlbtn" title="the MIDI controllers SynthForge listens to (a keyboard, pads, a foot controller: all at once)">Controllers <span id="ctlcount"></span><span id="act"></span></button>
-    <div id="ctlmenu" class="popmenu" hidden></div></div>
-  <label title="MIDI channel the keys reach the synth on (M-VAVE's firmware listens on 2, Felucca's parts on 1–4)">Ch <select id="midich"></select></label>
-  <label title="where you hear SynthForge (never the recording cable)">Hear on <select id="hearon"></select></label>
-  <label title="also send SynthForge's sound to this output (a virtual cable such as VB-CABLE, to record it in Audacity), while you keep hearing it here">Send to <select id="sendto"><option value="">nowhere</option></select></label>
-  <span id="recinfo" hidden>
-    <span class="dot"></span><span class="on-text">Record “<span id="recname">SynthForge</span>” in any app</span><span class="off-text">Set Send to the VB-Audio cable to record in other apps</span>
-    · <a href="https://vb-audio.com/Cable/" target="_blank" rel="noopener" title="VB-CABLE is VB-Audio's donationware: support them here">VB-CABLE by VB-Audio ♥</a></span>
-  <span id="cableoffer" hidden>
-    <button id="cableinstall" title="Adds a recording device called “SynthForge”: Audacity, a DAW or OBS can then record everything SynthForge plays. Windows asks for admin.">Install recording device</button>
-    <span class="by">brought to you by <a href="https://vb-audio.com/Cable/" target="_blank" rel="noopener" title="VB-CABLE is VB-Audio's donationware: support them here">VB-Audio ♥</a></span>
-  </span>
   <span class="spacer"></span>
-  <label title="the audio buffer: smaller answers faster, larger never drops out on a busy computer (the engine restarts to change it)">Latency <select id="latency">
-    <option value="interactive">lowest</option><option value="balanced">balanced</option><option value="playback">safe</option></select></label>
+  <label class="master" title="SynthForge's overall volume, up to 150 %">Master <input type="range" id="master" min="0" max="150" step="1" value="100"><output id="masterval">100%</output></label>
+  <button id="pedalsbtn" class="pedalsbtn" aria-pressed="false" title="open the pedalboard">PEDALS</button>
+  <button id="panicbtn" title="release every note and sustain pedal">Notes off</button>
+  <button id="settingsbtn">Setup</button>
   <button id="livebtn" class="livebtn" title="full screen, big controls, one tap per preset (Esc leaves)">LIVE</button>
 </header>
 
+
+<!-- the instrument: a column of sections that fold away, and the firmware's screen beside it -->
+<div id="hint" role="status" aria-live="polite"></div>
+<div id="workspace">
+<div id="deck">
+<section class="sec" id="sec-perf" data-sec="perf">
+  <header class="sechead"><button class="secbtn" aria-expanded="true" aria-controls="body-perf"><i class="chev"></i><span class="secico">★</span><span class="sectitle">Performance</span><span class="secsum"></span></button></header>
+  <div class="secbody" id="body-perf"><div class="secinner">
 <!-- performance presets: everything at once (engine, firmware or patch, both chains, pedals, controller map); setlists put them in song order -->
 <div id="perfbar">
-  <b>Preset</b>
   <select id="perfsel" title="load a performance preset"></select>
   <button id="perfsave" title="save everything you hear now into this preset">Save</button>
   <button id="perfnew" title="save everything you hear now as a new preset">Save as…</button>
   <button id="perfdel" title="delete this preset">Delete</button>
   <span class="sep"></span>
-  <b>Setlist</b>
+  <b class="lbl">Setlist</b>
   <select id="setsel" title="songs in order: Next / Previous (and a foot controller) walk through them"></select>
   <button id="setedit" title="make or change a setlist">Edit…</button>
   <span class="sep"></span>
   <button id="perfprev" title="previous preset (or song in the setlist)">◀</button>
   <span id="perfnow">–</span>
   <button id="perfnext" title="next preset (or song in the setlist)">▶</button>
-  <span class="spacer"></span>
-  <button id="offlinebtn" title="download every community firmware now, so the app works without internet">Make available offline</button>
-  <span id="offlinestat"></span>
+  </div>
+  </div></div>
+</section>
+<section class="sec fm1only" id="sec-fw" data-sec="fw">
+  <header class="sechead"><button class="secbtn" aria-expanded="true" aria-controls="body-fw"><i class="chev"></i><span class="secico">▣</span><span class="sectitle">Firmware</span><span class="secsum"></span></button></header>
+  <div class="secbody" id="body-fw"><div class="secinner">
+<!-- Community: which firmware, and how the controller plays it -->
+<div id="fwbar">
+  <label class="fwpick" title="which community firmware runs"><select id="fw" aria-label="firmware"><option>loading the community firmwares…</option></select></label>
+  <span class="vbadge unknown">VOICES ?</span>
+  <button id="monotoggle" aria-pressed="false">Mono</button>
+  <button id="open" title="run a firmware file from this computer (or drop it on the window)">Open .fwsc…</button>
+  <input type="file" id="file" accept=".fwsc,.ufw,.bin" hidden>
+  <label title="play the firmware's own keys instead of sending MIDI notes (for firmwares that ignore MIDI in)"><input type="checkbox" id="panelkeys"> Panel keys</label>
+  <label title="knob movement per encoder click">Knob step <input type="number" id="step" min="1" max="16" value="2"></label>
+  <span id="emustatus"></span>
+  <span class="hubcredit">Firmwares from <a href="https://thefirmwarehub.com/" target="_blank" rel="noopener">The Firmware Hub</a>, run by <a href="https://github.com/zvenson" target="_blank" rel="noopener">Sven Trogus (zvenson)</a> · <a href="https://paypal.me/zvenson" target="_blank" rel="noopener" title="the hub is free: support it">buy him a coffee ♥</a> · emulated by <a href="https://github.com/joakimeriksson/fm1-emu" target="_blank" rel="noopener">fm1-emu</a></span>
 </div>
-
-<!-- the sound after the synth, in both modes: amp model (NAM) -> cab/room (IR) -> master -->
+  </div></div>
+</section>
+<section class="sec" id="sec-engine" data-sec="engine">
+  <header class="sechead"><button class="secbtn" aria-expanded="true" aria-controls="body-engine"><i class="chev"></i><span class="secico">≋</span><span class="sectitle">DX7 voice editor</span><span class="secsum"></span></button></header>
+  <div class="secbody" id="body-engine"><div class="secinner">
+<iframe id="engine" title="synth engine" allow="midi; autoplay"></iframe>
+  </div></div>
+</section>
+<section class="sec" id="sec-amp" data-sec="amp">
+  <header class="sechead"><button class="secbtn" aria-expanded="true" aria-controls="body-amp"><i class="chev"></i><span class="secico">◉</span><span class="sectitle">Amp &amp; cab</span><span class="secsum"></span></button></header>
+  <div class="secbody" id="body-amp"><div class="secinner">
 <div id="fxbar">
   <nav id="chainsel" title="which input's chain the sound bar and pedalboard edit"><button data-chain="synth">SYNTH</button><button data-chain="aux">AUX IN</button></nav>
-  <label class="master" title="SynthForge's overall volume, up to 150 %">Master <input type="range" id="master" min="0" max="150" step="1" value="100"><output id="masterval">100%</output></label>
+
   <div class="slot" id="slot-nam" data-kind="nam">
     <button class="power" aria-pressed="false" title="amp model on/off">AMP</button>
     <div class="tone"><img class="art" alt="" hidden><div class="who"><select class="pick" title="your amp models (.nam)"></select><span class="by"></span></div></div>
@@ -73,8 +94,8 @@
     <button class="del" title="remove this IR from your list">✕</button>
   </div>
   <a class="powered" href="https://www.tone3000.com" target="_blank" rel="noopener" title="NAM amp models and IRs from TONE3000">Powered by <img src="t3k/tone3000.svg" alt="TONE3000"></a>
-  <button id="pedalsbtn" class="pedalsbtn" aria-pressed="false" title="show or hide the pedalboard">PEDALS</button>
-  <button id="t3kkeybtn" class="keybtn" title="the TONE3000 API key SynthForge uses to open their library">🔑 TONE3000 key</button>
+
+
   <div id="auxbox" title="a guitar or any instrument on an audio input, through its own amp, cab and pedals">
     <button id="auxon" class="power" aria-pressed="false" title="play the audio input through the AUX IN chain">AUX IN</button>
     <select id="auxdev" title="the audio input (your interface's instrument input)"></select>
@@ -84,24 +105,14 @@
   </div>
   <input type="file" id="fxfile" hidden>
 </div>
-<dialog id="t3kkey">
-  <form method="dialog">
-    <h3><img src="t3k/tone3000.svg" alt="TONE3000"> API key</h3>
-    <p>Browse opens TONE3000's library of amp models and IRs. It needs a <b>publishable key</b>:</p>
-    <ol>
-      <li>Sign in at <a href="https://www.tone3000.com/settings" target="_blank" rel="noopener">tone3000.com/settings</a> and create an API key.</li>
-      <li>If it asks for a redirect URI, enter <code class="redirect">http://127.0.0.1:47831/tone3000/callback</code> <button type="button" class="copy">Copy</button></li>
-      <li>Paste the <b>publishable</b> key here. Never the secret one (it starts with <code>t3k_cs_</code>).</li>
-    </ol>
-    <input class="key" type="password" placeholder="publishable key" autocomplete="off" spellcheck="false">
-    <div class="msg"></div>
-    <footer><button type="button" class="clear">Remove key</button><span class="spacer"></span><button value="">Cancel</button><button type="button" class="save on">Save</button></footer>
-  </form>
-</dialog>
+  </div></div>
+</section>
+<section class="sec" id="sec-board" data-sec="board">
+  <header class="sechead"><button class="secbtn" aria-expanded="true" aria-controls="body-board"><i class="chev"></i><span class="secico">⏻</span><span class="sectitle">Pedalboard</span><span class="secsum"></span></button></header>
+  <div class="secbody" id="body-board"><div class="secinner">
 <!-- the pedalboard (board.js): pedals before the amp, the amp + cab, pedals after the cab -->
-<section id="board" hidden>
+<div id="board">
   <div class="boardbar">
-    <b>Pedalboard</b>
     <select id="boardsel" title="load a saved board"></select>
     <input id="boardname" placeholder="name this board" spellcheck="false">
     <button id="boardsave">Save</button>
@@ -118,53 +129,25 @@
     <div class="lane" data-lane="post"></div>
     <div class="outtag" title="to the master volume, your speakers (Hear on) and Send to">OUT<small>master</small></div>
   </div>
-</section>
-<div id="pedalmenu" hidden></div>
-<dialog id="t3kpick">
-  <form method="dialog">
-    <header><img class="art" alt=""><div><b class="title"></b><div class="by"></div><div class="lic"></div></div></header>
-    <p>This tone has several models. Pick one:</p>
-    <div class="models"></div>
-    <footer><a class="powered" href="https://www.tone3000.com" target="_blank" rel="noopener">Powered by <img src="t3k/tone3000.svg" alt="TONE3000"></a><button value="">Cancel</button></footer>
-  </form>
-</dialog>
-
-<!-- Community: which firmware, and how the controller plays it -->
-<div id="fwbar" class="fm1only">
-  <label class="fwpick">Firmware <select id="fw"><option>loading the community firmwares…</option></select></label>
-  <span class="vbadge unknown">VOICES ?</span>
-  <button id="monotoggle" aria-pressed="false">Mono</button>
-  <button id="open" title="run a firmware file from this computer (or drop it on the window)">Open .fwsc…</button>
-  <input type="file" id="file" accept=".fwsc,.ufw,.bin" hidden>
-  <label title="play the firmware's own keys instead of sending MIDI notes (for firmwares that ignore MIDI in)"><input type="checkbox" id="panelkeys"> Panel keys</label>
-  <label title="knob movement per encoder click">Knob step <input type="number" id="step" min="1" max="16" value="2"></label>
-  <span id="emustatus"></span>
-  <span class="hubcredit">Firmwares from <a href="https://thefirmwarehub.com/" target="_blank" rel="noopener">The Firmware Hub</a>, run by <a href="https://github.com/zvenson" target="_blank" rel="noopener">Sven Trogus (zvenson)</a> · <a href="https://paypal.me/zvenson" target="_blank" rel="noopener" title="the hub is free: support it">buy him a coffee ♥</a> · emulated by <a href="https://github.com/joakimeriksson/fm1-emu" target="_blank" rel="noopener">fm1-emu</a></span>
 </div>
-
-<!-- the synth engine: the DX7 page shows here; the firmware's page runs hidden behind the app -->
-<iframe id="engine" title="synth engine" allow="midi; autoplay"></iframe>
-
-<main id="stage">
-  <!-- everything SynthForge can do, as menu items: each lights up when its control is pressed,
-       shows what it's bound to, and learns from any MIDI controller (right-click) -->
+  </div></div>
+</section>
+<section class="sec" id="sec-controls" data-sec="controls">
+  <header class="sechead"><button class="secbtn" aria-expanded="true" aria-controls="body-controls"><i class="chev"></i><span class="secico">⌨</span><span class="sectitle">Controls</span><span class="secsum"></span></button></header>
+  <div class="secbody" id="body-controls"><div class="secinner">
   <section id="controls">
     <div class="ctlhead">
-      <b>Controls</b>
       <span id="lastin" title="the last thing your controllers sent">waiting for MIDI…</span>
       <span class="spacer"></span>
       <button id="learn" title="then click a control and move or hit something on your controller (or right-click any control)">Learn</button>
       <button id="resetmap" title="this mode's controls back to the starting map">Reset</button>
     </div>
-    <div id="hint"></div>
-    <div id="chords" class="dx7only" aria-live="polite">
-      <div id="chordname"></div>
-      <div id="chordsugg"></div>
-    </div>
     <div id="menu"></div>
   </section>
-
-  <aside id="side" class="fm1only">
+  </div></div>
+</section>
+</div>
+<aside id="side" class="fm1only">
     <section class="now">
       <div class="eyebrow">Now playing</div>
       <h2 id="fwname">–</h2>
@@ -178,7 +161,22 @@
       <div id="lcdnote">starting…</div>
     </div>
   </aside>
-</main>
+</div>
+<div id="pedalmenu" hidden></div>
+<dialog id="t3kpick">
+  <form method="dialog">
+    <header><img class="art" alt=""><div><b class="title"></b><div class="by"></div><div class="lic"></div></div></header>
+    <p>This tone has several models. Pick one:</p>
+    <div class="models"></div>
+    <footer><a class="powered" href="https://www.tone3000.com" target="_blank" rel="noopener">Powered by <img src="t3k/tone3000.svg" alt="TONE3000"></a><button value="">Cancel</button></footer>
+  </form>
+</dialog>
+
+
+<div id="chords" class="dx7only" aria-live="polite">
+      <div id="chordname"></div>
+      <div id="chordsugg"></div>
+    </div>
 
 <!-- a keyboard: what's held (from any controller), playable with the mouse -->
 <footer id="kbd">
@@ -219,6 +217,42 @@
   </form>
 </dialog>
 
+<dialog id="settingsdlg" aria-labelledby="settingstitle">
+  <div class="dialoghead"><h3 id="settingstitle">Setup</h3><button id="settingsclose">Close</button></div>
+  <div class="setup">  <div class="pop"><button type="button" id="ctlbtn" title="the MIDI controllers SynthForge listens to (a keyboard, pads, a foot controller: all at once)">Controllers <span id="ctlcount"></span><span id="act"></span></button>
+    <div id="ctlmenu" class="popmenu" hidden></div></div>
+  <label title="MIDI channel the keys reach the synth on (M-VAVE's firmware listens on 2, Felucca's parts on 1–4)">Ch <select id="midich"></select></label>
+  <label title="where you hear SynthForge (never the recording cable)">Hear on <select id="hearon"></select></label>
+  <label title="also send SynthForge's sound to this output (a virtual cable such as VB-CABLE, to record it in Audacity), while you keep hearing it here">Send to <select id="sendto"><option value="">nowhere</option></select></label>
+  <span id="recinfo" hidden>
+    <span class="dot"></span><span class="on-text">Record “<span id="recname">SynthForge</span>” in any app</span><span class="off-text">Set Send to the VB-Audio cable to record in other apps</span>
+    · <a href="https://vb-audio.com/Cable/" target="_blank" rel="noopener" title="VB-CABLE is VB-Audio's donationware: support them here">VB-CABLE by VB-Audio ♥</a></span>
+  <span id="cableoffer" hidden>
+    <button type="button" id="cableinstall" title="Adds a recording device called “SynthForge”: Audacity, a DAW or OBS can then record everything SynthForge plays. Windows asks for admin.">Install recording device</button>
+    <span class="by">brought to you by <a href="https://vb-audio.com/Cable/" target="_blank" rel="noopener" title="VB-CABLE is VB-Audio's donationware: support them here">VB-Audio ♥</a></span>
+  </span>
+  <label title="the audio buffer: smaller answers faster, larger never drops out on a busy computer (the engine restarts to change it)">Latency <select id="latency">
+    <option value="interactive">lowest</option><option value="balanced">balanced</option><option value="playback">safe</option></select></label>
+
+  <button type="button" id="offlinebtn" title="download every community firmware now, so the app works without internet">Make available offline</button>
+  <button type="button" id="t3kkeybtn" class="keybtn" title="the TONE3000 API key SynthForge uses to open their library">🔑 TONE3000 key</button>
+  <span id="offlinestat"></span></div>
+</dialog>
+
+<dialog id="t3kkey">
+  <form method="dialog">
+    <h3><img src="t3k/tone3000.svg" alt="TONE3000"> API key</h3>
+    <p>Browse opens TONE3000's library of amp models and IRs. It needs a <b>publishable key</b>:</p>
+    <ol>
+      <li>Sign in at <a href="https://www.tone3000.com/settings" target="_blank" rel="noopener">tone3000.com/settings</a> and create an API key.</li>
+      <li>If it asks for a redirect URI, enter <code class="redirect">http://127.0.0.1:47831/tone3000/callback</code> <button type="button" class="copy">Copy</button></li>
+      <li>Paste the <b>publishable</b> key here. Never the secret one (it starts with <code>t3k_cs_</code>).</li>
+    </ol>
+    <input class="key" type="password" placeholder="publishable key" autocomplete="off" spellcheck="false">
+    <div class="msg"></div>
+    <footer><button type="button" class="clear">Remove key</button><span class="spacer"></span><button value="">Cancel</button><button type="button" class="save on">Save</button></footer>
+  </form>
+</dialog>
 <script type="module" src="shell.js"></script>
 </body>
 </html>

@@ -69,7 +69,7 @@ export function paintRig(ch) {
 // an SVG under the pieces, in the floor's own scrolling coordinates.
 export function drawCables() {
   const floor = $("#board .floor");
-  if (!floor || $("#board").hidden) return;
+  if (!floor || floor.closest(".sec.closed") || !floor.offsetParent) return;
   let svg = floor.querySelector("svg.cables");
   if (!svg) { svg = document.createElementNS(SVG, "svg"); svg.classList.add("cables"); floor.prepend(svg); }
   const fr = floor.getBoundingClientRect();

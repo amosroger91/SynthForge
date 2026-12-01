@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <title>DX7</title>
+<link rel="stylesheet" href="../theme.css">
 <style>
-  :root { --bg: #0d0e11; --panel: #1d2026; --panel2: #262a32; --line: #343a44; --text: #e7e9ee; --dim: #8b93a1; --accent: #ff9f1c; color-scheme: dark; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 12px/1.3 system-ui, "Segoe UI", sans-serif; padding: 12px 14px; }
+  body { margin: 0; background: transparent; color: var(--text); font: 12px/1.3 system-ui, "Segoe UI", sans-serif; padding: 12px 14px; }
   select, button { font: inherit; color: inherit; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
   .top { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
   .top h2 { margin: 0 8px 0 0; font-size: 18px; letter-spacing: .12em; color: var(--accent); }
@@ -26,6 +26,20 @@
   input[type=range] { width: 100%; accent-color: var(--accent); }
   .hint { color: var(--dim); margin-top: 10px; }
   @media (max-width: 1100px) { #ops { grid-template-columns: repeat(3, 1fr); } }
+  /* Voice and Operators fold away (remembered), like the app's own sections */
+  .fold { display: flex; align-items: center; gap: 10px; width: 100%; margin: 0 0 6px; padding: 6px 10px; text-align: left; border-radius: 8px;
+    background: var(--panel); font-weight: 700; letter-spacing: .1em; text-transform: uppercase; font-size: 11px; }
+  .fold small { font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--dim); font-size: 11px; }
+  .fold .opsum { margin-left: auto; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--accent); }
+  .fold[aria-expanded="true"] .opsum { display: none; }
+  .fold i { width: 6px; height: 6px; border: solid var(--dim); border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-1px, -1px); transition: transform .2s; }
+  .fold[aria-expanded="false"] i { transform: rotate(-45deg); }
+  .fold:hover { border-color: #4a515e; }
+  .folded { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .24s cubic-bezier(.3, .7, .2, 1); }
+  .folded > div { min-height: 0; overflow: hidden; }
+  .folded.closed { grid-template-rows: 0fr; }
+  #voice { margin-bottom: 10px; } #ops { margin-bottom: 10px; }
+  .hint { margin: 4px 0 0; }
 </style>
 </head>
 <body>
@@ -37,9 +51,35 @@
   <input type="file" id="file" accept=".syx" multiple hidden>
   <span class="alg">ALG <b id="alg">–</b></span>
 </div>
-<div id="voice"></div>
-<div id="ops"></div>
+<button class="fold" data-fold="voice" aria-expanded="true"><i></i>Voice <small>algorithm · feedback · LFO · reverb · volume</small></button>
+<div class="folded" id="f-voice"><div><div id="voice"></div></div></div>
+<button class="fold" data-fold="ops" aria-expanded="true"><i></i>Operators <small>6 operators · level · ratio · detune · envelope</small><span class="opsum"></span></button>
+<div class="folded" id="f-ops"><div><div id="ops"></div></div></div>
 <p class="hint">Engine: dx7-synth-js by Matt Montag (MIT). Drop 32-voice .syx banks anywhere on this page. Keyboard: A–K play, Z/X octave.</p>
+<script>
+  // fold Voice / Operators; remembered with the app's other sections
+  for (const b of document.querySelectorAll(".fold")) {
+    const key = "fwsynth.sec.dx7" + b.dataset.fold, box = document.getElementById("f-" + b.dataset.fold);
+    const set = (open) => { b.setAttribute("aria-expanded", String(open)); box.classList.toggle("closed", !open); box.inert = !open; try { localStorage.setItem(key, JSON.stringify(open)); } catch {} };
+    let open = true; try { open = JSON.parse(localStorage.getItem(key) ?? "true"); } catch {}
+    set(open);
+    b.addEventListener("click", () => set(b.getAttribute("aria-expanded") !== "true"));
+  }
+  // in the app, the page is as tall as its content: tell the app when that changes
+  if (parent !== window) {
+    document.documentElement.style.overflow = "hidden";
+    let last = 0;
+    new ResizeObserver(() => setTimeout(() => {
+      const h = Math.ceil(document.body.getBoundingClientRect().height);
+      if (h !== last) { last = h; parent.postMessage({ source: "dx7", type: "height", height: h }, location.origin); }
+    })).observe(document.body);
+  }
+  // while folded, the Operators bar says which are on
+  setInterval(() => {
+    const cards = [...document.querySelectorAll("#ops .op")];
+    if (cards.length) document.querySelector(".opsum").textContent = cards.map((c, i) => c.classList.contains("off") ? "·" : String(i + 1)).join(" ") + " on";
+  }, 500);
+</script>
 <script src="bundle.js"></script>
 </body>
 </html>
