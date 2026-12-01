@@ -11,7 +11,7 @@
     "build:dx7": "esbuild app/dx7/dx7.js --bundle --format=iife --outfile=app/dx7/bundle.js",
     "test": "node --test test/*.test.mjs",
     "test:ui": "npm run build:dx7 && npm run build:fx && electron scripts/ui-check.cjs",
-    "dist": "npm run build:dx7 && npm run build:fx && npm run prepare:fm1 && node scripts/check-vbcable.mjs && electron-builder --win nsis --x64",
+    "dist": "npm run build:dx7 && npm run build:fx && npm run prepare:fm1 && node scripts/check-vbcable.mjs && electron-builder --win nsis portable --x64",
     "build:fx": "node scripts/build-fx.mjs",
     "postinstall": "node scripts/build-fx.mjs"
   },
@@ -73,6 +73,12 @@
           "arch": [
             "x64"
           ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
         }
       ]
     },
@@ -85,6 +91,9 @@
       "include": "installer/vbcable.nsh",
       "createDesktopShortcut": true,
       "runAfterFinish": true
+    },
+    "portable": {
+      "artifactName": "SynthForge-portable-${version}.${ext}"
     }
   },
   "dependencies": {
