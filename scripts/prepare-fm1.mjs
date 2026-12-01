@@ -18,18 +18,48 @@ fs.mkdirSync(out, { recursive: true });
 for (const f of fs.readdirSync(out)) fs.rmSync(path.join(out, f), { recursive: true, force: true });
 fs.cpSync(dist, out, { recursive: true });
 
+// The page is a module, so this appended code shares its scope: it calls setKey / turn / setPot /
+// send / openLocal / tryStart directly, and wraps showLcd (a function binding, so reassignable)
+// to hand each new screen to the shell. The shell shows the screen and the LEDs itself; this page
+// runs hidden behind it.
 const BRIDGE = `
 // ---------------------------------------------------------------- fwsynth bridge (added by fwsynth)
-addEventListener("message", (e) => {
-  const m = e.data;
-  if (e.source !== window.parent || !m || m.source !== "fwsynth") return;
-  if (m.type === "key") setKey(m.id, !!m.down);
-  else if (m.type === "enc") turn(m.i, m.clicks);
-  else if (m.type === "pot") setPot(m.value);
-  else if (m.type === "midi") send({ type: "midi", bytes: m.bytes });
-  else if (m.type === "start") document.getElementById("start")?.click();
-});
-window.parent.postMessage({ source: "fm1-bridge", type: "ready" }, "*");
+{
+  const toShell = (m, transfer) => window.parent.postMessage({ source: "fm1-bridge", ...m }, location.origin, transfer);
+  const firmwares = () => toShell({ type: "firmwares", value: fwSel.value,
+    options: [...fwSel.querySelectorAll("option")].map((o) => ({ value: o.value, text: o.text, group: o.parentElement.label || "" })) });
+  const showLcdPage = showLcd;
+  showLcd = function () {
+    showLcdPage();
+    const px = (recolour ? lcdOut : lcdRaw).slice();
+    toShell({ type: "lcd", px }, [px.buffer]);
+  };
+  let lastLeds = "";
+  setInterval(() => {
+    if (leds) {
+      const l = Array.from(leds, (v) => Math.round(v * 20) / 20);
+      const k = l.join();
+      if (k !== lastLeds) { lastLeds = k; toShell({ type: "leds", leds: l }); }
+    }
+  }, 40);
+  setInterval(() => toShell({ type: "status", text: status.textContent }), 500);
+  fwSel.addEventListener("change", firmwares);
+  addEventListener("message", (e) => {
+    const m = e.data;
+    if (e.source !== window.parent || !m || m.source !== "fwsynth") return;
+    if (m.type === "key") setKey(m.id, !!m.down);
+    else if (m.type === "enc") turn(m.i, m.clicks);
+    else if (m.type === "pot") setPot(m.value);
+    else if (m.type === "midi") send({ type: "midi", bytes: m.bytes });
+    else if (m.type === "fw") { fwSel.value = m.id; fwSel.dispatchEvent(new Event("change")); if (!node) tryStart(true); }
+    else if (m.type === "open") openLocal(m.file).then(() => { firmwares(); if (!node) tryStart(true); });
+    else if (m.type === "start") tryStart(true);
+  });
+  firmwares();
+  toShell({ type: "ready" });
+  // started without a click: the app lets audio start on its own
+  if (new URLSearchParams(location.search).get("autostart") === "1") tryStart(true);
+}
 `;
 // only the instrument: the shell has its own header, and it owns the MIDI input (on Windows one
 // program at a time can open it), so the page's own "Play from" box goes too

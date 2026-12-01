@@ -1,8 +1,10 @@
 // The shell: opens the MPK Mini over Web MIDI, turns its controls into the current mode's actions
-// (mapping.js) and posts them into the engine iframe (fm1/ the emulator, dx7/ the DX7). Only the
-// shell opens the controller: on Windows a MIDI input can be open in one place at a time.
+// (mapping.js) and posts them into the engine iframe (fm1/ the emulator, dx7/ the DX7). It draws
+// the MPK with everything that's pressed, and in firmware mode the firmware's screen and LEDs (the
+// emulator's page runs hidden). Only the shell opens the controller: on Windows a MIDI input can
+// be open in one place at a time.
 import {
-  KNOBS, PADS, CONTROLS, isKnob, defaultProfile, matchControl, bindingFrom, MODES, targetLabel, Relative, fm1KeyId,
+  KNOBS, CONTROLS, isKnob, defaultProfile, matchControl, bindingFrom, MODES, targetLabel, Relative, fm1KeyId,
 } from "./mapping.js";
 
 const $ = (s) => document.querySelector(s);
@@ -18,35 +20,87 @@ const maps = Object.fromEntries(Object.keys(MODES).map((m) => [m, { ...MODES[m].
 let midiCh = LS.get("midich", 0);          // 0 = as the controller sends
 let panelKeys = LS.get("panelkeys", false);
 let rel = new Relative(LS.get("step", 2));
-let learning = false, learnCtl = null;
-const frame = $("#engine"), status = $("#status");
+let learning = false, learnCtl = null, bank = "A";
+let leds = [];                             // the firmware's LED levels by FM-1 matrix id
+const frame = $("#engine"), hint = $("#hint");
 
 // ---------------------------------------------------------------- engine iframe
-const post = (m) => frame.contentWindow?.postMessage({ source: "fwsynth", ...m }, location.origin);
+const post = (m, transfer) => frame.contentWindow?.postMessage({ source: "fwsynth", ...m }, location.origin, transfer);
 async function exists(url) { try { return (await fetch(url, { method: "HEAD" })).ok; } catch { return false; } }
 async function load() {
   const src = mode === "fm1" ? "fm1/index.html" : "dx7/index.html";
-  frame.src = (await exists(src)) ? src : "missing.html?mode=" + mode;
-  status.textContent = "";
+  const ok = await exists(src);
+  frame.src = ok ? src + (mode === "fm1" ? "?autostart=1" : "") : "missing.html?mode=" + mode;
+  document.body.classList.toggle("nobuild", !ok);
+  if (mode === "fm1") $("#lcdnote").textContent = ok ? "starting…" : "the emulator isn't built: npm run build:fm1";
 }
-addEventListener("message", (e) => {
-  if (e.origin !== location.origin || !e.data) return;
-  if (e.data.source === "fm1-bridge" && e.data.type === "ready") status.textContent = "";
-  if (e.data.source === "dx7" && e.data.type === "status") status.textContent = e.data.text;
-});
 
 function setMode(m) {
-  if (m === mode && frame.src) return;
   mode = m;
   LS.set("mode", m);
   rel = new Relative(rel.step);
+  leds = [];
   for (const b of document.querySelectorAll("#modes button")) b.classList.toggle("on", b.dataset.mode === m);
-  $("#modename").textContent = "→ " + MODES[m].name;
-  for (const el of document.querySelectorAll(".fm1only")) el.hidden = m !== "fm1";
+  document.body.classList.toggle("mode-fm1", m === "fm1");
+  document.body.classList.toggle("mode-dx7", m === "dx7");
   renderMpk();
+  renderEditor();
   load();
 }
-for (const b of document.querySelectorAll("#modes button")) b.addEventListener("click", () => setMode(b.dataset.mode));
+for (const b of document.querySelectorAll("#modes button")) b.addEventListener("click", () => mode !== b.dataset.mode && setMode(b.dataset.mode));
+
+// ---------------------------------------------------------------- from the engine
+const lcd = $("#lcd").getContext("2d");
+const lcdImg = new ImageData(240, 240), lcdPx = new Uint32Array(lcdImg.data.buffer);
+const RGBA = new Uint32Array(65536);       // RGB565 -> canvas RGBA (little-endian ABGR)
+for (let p = 0; p < 65536; p++) {
+  const r = Math.round(((p >> 11) * 255) / 31), g = Math.round((((p >> 5) & 63) * 255) / 63), b = Math.round(((p & 31) * 255) / 31);
+  RGBA[p] = 0xff000000 | (b << 16) | (g << 8) | r;
+}
+addEventListener("message", (e) => {
+  const m = e.data;
+  if (e.origin !== location.origin || !m) return;
+  if (m.source === "fm1-bridge") {
+    if (m.type === "lcd") {
+      for (let i = 0; i < 57600; i++) lcdPx[i] = RGBA[m.px[i]];
+      lcd.putImageData(lcdImg, 0, 0);
+      $("#lcdnote").textContent = "";
+    } else if (m.type === "leds") { leds = m.leds; showLeds(); }
+    else if (m.type === "status") $("#emustatus").textContent = m.text;
+    else if (m.type === "firmwares") fillFirmwares(m);
+  } else if (m.source === "dx7" && m.type === "status" && !learning) hint.textContent = m.text;
+});
+
+// ---------------------------------------------------------------- firmware picker
+const fwSel = $("#fw");
+function fillFirmwares({ options, value }) {
+  fwSel.replaceChildren();
+  const groups = new Map();
+  for (const o of options) {
+    let parent = fwSel;
+    if (o.group) {
+      if (!groups.has(o.group)) { const g = document.createElement("optgroup"); g.label = o.group; groups.set(o.group, g); fwSel.append(g); }
+      parent = groups.get(o.group);
+    }
+    parent.append(new Option(o.text, o.value));
+  }
+  fwSel.value = value;
+}
+fwSel.addEventListener("change", () => { $("#lcdnote").textContent = "loading…"; post({ type: "fw", id: fwSel.value }); fwSel.blur(); });
+$("#open").addEventListener("click", () => $("#file").click());
+$("#file").addEventListener("change", (e) => {
+  const f = e.target.files[0];
+  if (f) { $("#lcdnote").textContent = "loading…"; post({ type: "open", file: f }); }
+  e.target.value = "";
+});
+// a .fwsc dropped anywhere on the window
+addEventListener("dragover", (e) => mode === "fm1" && e.preventDefault());
+addEventListener("drop", (e) => {
+  if (mode !== "fm1") return;
+  e.preventDefault();
+  const f = e.dataTransfer.files[0];
+  if (f) post({ type: "open", file: f });
+});
 
 // ---------------------------------------------------------------- header controls
 const chSel = $("#midich");
@@ -56,8 +110,6 @@ chSel.value = midiCh;
 chSel.addEventListener("change", () => LS.set("midich", (midiCh = Number(chSel.value))));
 $("#panelkeys").checked = panelKeys;
 $("#panelkeys").addEventListener("change", (e) => LS.set("panelkeys", (panelKeys = e.target.checked)));
-$("#panelkeys").parentElement.classList.add("fm1only");
-$("#step").parentElement.classList.add("fm1only");
 $("#step").value = rel.step;
 $("#step").addEventListener("change", (e) => {
   rel = new Relative(Math.max(1, Math.min(16, Number(e.target.value) || 2)));
@@ -75,17 +127,17 @@ function connect() {
   for (const n of names) inSel.add(new Option(n, n));
   inSel.value = names.includes(want) ? want : "";
   for (const i of access.inputs.values()) i.onmidimessage = i.name === inSel.value ? onMidi : null;
-  if (!inSel.value) status.textContent = names.length ? "pick your controller" : "no MIDI input found — plug in the MPK";
+  if (!inSel.value) hint.textContent = names.length ? "Pick your controller at the top." : "No MIDI input found: plug in the MPK.";
 }
 inSel.addEventListener("change", () => { LS.set("input", inSel.value); connect(); });
 if (navigator.requestMIDIAccess) {
   navigator.requestMIDIAccess().then((a) => { access = a; a.onstatechange = connect; connect(); },
-    () => (status.textContent = "MIDI access was refused"));
-} else status.textContent = "no Web MIDI here";
+    () => (hint.textContent = "MIDI access was refused"));
+} else hint.textContent = "no Web MIDI here";
 
 let actOff = 0;
-function onMidi(e) {
-  const bytes = Array.from(e.data);
+function onMidi(e) { handle(Array.from(e.data)); }
+function handle(bytes) {
   if (!bytes.length || bytes[0] >= 0xf8) return;          // clock, active sensing
   $("#act").classList.add("on");
   clearTimeout(actOff);
@@ -96,8 +148,10 @@ function onMidi(e) {
   if (m) return control(m);
 
   const st = bytes[0] & 0xf0;
-  if (st === 0xe0) stick(((bytes[2] << 7) | bytes[1]) / 16383 - 0.5, null);
+  if (st === 0xe0) stick(((bytes[2] << 7) | bytes[1]) / 8192 - 1, null);
   if (st === 0xb0 && bytes[1] === 1) stick(null, bytes[2] / 127);
+  if (st === 0xb0 && bytes[1] === 64) $("#sustain").classList.toggle("lit", bytes[2] >= 64);
+  if (st === 0x90 || st === 0x80) noteShown(bytes[1], st === 0x90 && bytes[2] > 0);
   if (mode === "fm1" && panelKeys && (st === 0x90 || st === 0x80)) {
     const id = fm1KeyId(bytes[1]);
     if (id >= 0) post({ type: "key", id, down: st === 0x90 && bytes[2] > 0 });
@@ -136,83 +190,172 @@ function learn(bytes) {
     if (c !== learnCtl && profile[c] && profile[c].kind === b.kind && profile[c].ch === b.ch && profile[c].num === b.num) profile[c] = null;
   profile[learnCtl] = b;
   LS.set("profile", profile);
-  $("#hint").textContent = `${learnCtl} = ${bindText(b)}. Click another control, or Done.`;
+  hint.textContent = `${learnCtl} learned (${bindText(b)}). Click another control, or Learn again to finish.`;
   learnCtl = null;
+  renderMpk();
+  renderEditor();
+}
+function setLearning(on) {
+  learning = on;
+  learnCtl = null;
+  $("#learn").classList.toggle("on", on);
+  document.body.classList.toggle("learning", on);
+  hint.textContent = on ? `Click a knob or pad on the drawing (pads learn for bank ${bank}; click BANK to switch), then move or hit it on the MPK.` : "";
   renderMpk();
 }
-$("#learn").addEventListener("click", () => {
-  learning = !learning;
-  learnCtl = null;
-  $("#learn").textContent = learning ? "Done" : "Learn controls";
-  $("#learn").classList.toggle("on", learning);
-  $("#hint").textContent = learning ? "Click a knob or pad below, then move or hit it on the MPK." : "";
-  renderMpk();
+$("#learn").addEventListener("click", () => setLearning(!learning));
+$("#edit").addEventListener("click", () => {
+  $("#editor").hidden = !$("#editor").hidden;
+  $("#edit").classList.toggle("on", !$("#editor").hidden);
 });
 $("#resetmap").addEventListener("click", () => {
   maps[mode] = { ...MODES[mode].defaults };
   LS.set("map." + mode, {});
   renderMpk();
+  renderEditor();
 });
 $("#resetprofile").addEventListener("click", () => {
   profile = defaultProfile();
   LS.set("profile", {});
-  renderMpk();
+  renderEditor();
 });
+$("#bankbtn").addEventListener("click", () => setBank(bank === "A" ? "B" : "A"));
+$("#bankbtn").style.cursor = "pointer";
 
 // ---------------------------------------------------------------- the MPK drawing
 const bindText = (b) => (!b ? "unset" : `${b.kind === "cc" ? "CC" : b.kind === "note" ? "note" : "PC"} ${b.num} · ch ${b.ch + 1}`);
-function cell(ctl) {
-  const el = document.createElement("div");
-  el.className = (isKnob(ctl) ? "knob" : "pad") + (learnCtl === ctl ? " learning" : "");
-  el.dataset.ctl = ctl;
-  const sel = document.createElement("select");
-  for (const t of MODES[mode].targets[isKnob(ctl) ? "knob" : "pad"]) sel.add(new Option(t.label, t.id));
-  sel.value = maps[mode][ctl] || "none";
-  sel.title = `${ctl}: ${targetLabel(mode, ctl, sel.value)}`;
-  sel.addEventListener("change", () => {
-    maps[mode][ctl] = sel.value;
-    const diff = Object.fromEntries(Object.entries(maps[mode]).filter(([k, v]) => MODES[mode].defaults[k] !== v));
-    LS.set("map." + mode, diff);
-  });
-  el.innerHTML = isKnob(ctl) ? `<div class="dial"></div><b>${ctl}</b>` : `<b>${ctl.slice(1)}</b>`;
-  el.append(sel);
-  const small = document.createElement("small");
-  small.textContent = bindText(profile[ctl]);
-  el.append(small);
-  el.addEventListener("click", (e) => {
-    if (!learning || e.target === sel) return;
-    learnCtl = ctl;
-    $("#hint").textContent = `Move or hit ${ctl} on the MPK…`;
-    renderMpk();
-  });
-  return el;
-}
+const label = (ctl) => targetLabel(mode, ctl, maps[mode][ctl]);
 function renderMpk() {
-  const kn = $("#knobs");
-  kn.replaceChildren(...KNOBS.map(cell));
-  // pads as on the device: 5-8 on top, 1-4 below
-  for (const bank of ["A", "B"]) {
-    const order = [5, 6, 7, 8, 1, 2, 3, 4].map((n) => bank + n);
-    $("#bank" + bank).replaceChildren(...order.map(cell));
-  }
-  document.body.classList.toggle("learning", learning);
+  // pads as on the device: 5-8 on top, 1-4 below; each shows both banks, the live one large
+  $("#pads").replaceChildren(...[5, 6, 7, 8, 1, 2, 3, 4].map((n) => {
+    const el = document.createElement("div");
+    el.className = "pad" + (learnCtl === bank + n ? " learning" : "");
+    el.dataset.pad = n;
+    el.innerHTML = `<span class="n">${n}</span><span class="a"></span><span class="b"></span>`;
+    el.querySelector(".a").textContent = label("A" + n);
+    el.querySelector(".b").textContent = label("B" + n);
+    el.title = `Pad ${n}\nBank A: ${label("A" + n)} (${bindText(profile["A" + n])})\nBank B: ${label("B" + n)} (${bindText(profile["B" + n])})`;
+    el.addEventListener("click", () => startLearn(bank + n));
+    return el;
+  }));
+  $("#knobs").replaceChildren(...KNOBS.map((k) => {
+    const el = document.createElement("div");
+    el.className = "knob" + (learnCtl === k ? " learning" : "");
+    el.dataset.ctl = k;
+    el.innerHTML = `<div class="cap"></div><span class="t"></span><span class="k">${k}</span>`;
+    el.querySelector(".t").textContent = label(k);
+    el.title = `${k}: ${label(k)} (${bindText(profile[k])})`;
+    if (knobVal[k] !== undefined) el.style.setProperty("--v", knobVal[k] / 127);
+    el.addEventListener("click", () => startLearn(k));
+    return el;
+  }));
+  showLeds();
+}
+function startLearn(ctl) {
+  if (!learning) return;
+  learnCtl = ctl;
+  hint.textContent = `Move or hit ${isKnob(ctl) ? "knob " + ctl : "pad " + ctl.slice(1) + " (bank " + ctl[0] + ")"} on the MPK…`;
+  renderMpk();
+}
+function setBank(b) {
+  bank = b;
+  $("#mpk").classList.toggle("bankB", b === "B");
+  $("#bankbtn").textContent = "BANK " + b;
+  $("#bankbtn").classList.toggle("lit", b === "B");
 }
 const knobVal = {};
 function show(ctl, value, down) {
-  const el = document.querySelector(`[data-ctl="${ctl}"]`);
-  if (!el) return;
-  if (value !== undefined) {
+  if (isKnob(ctl)) {
+    const el = document.querySelector(`.knob[data-ctl="${ctl}"]`);
     knobVal[ctl] = value;
+    if (!el) return;
     el.style.setProperty("--v", value / 127);
     el.classList.add("hit");
     clearTimeout(el._t);
-    el._t = setTimeout(() => el.classList.remove("hit"), 200);
-  } else el.classList.toggle("down", !!down);
+    el._t = setTimeout(() => el.classList.remove("hit"), 250);
+    return;
+  }
+  if (ctl[0] !== bank) setBank(ctl[0]);          // a pad from the other bank: the MPK's BANK was pressed
+  document.querySelector(`.pad[data-pad="${ctl.slice(1)}"]`)?.classList.toggle("down", !!down);
+}
+// pads whose FM-1 button is lit by the firmware light up too (PLAY green, REC red...)
+const FM1_BTN_NAMES = ["OCT-", "OCT+", "FX", "SCL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC"];
+function showLeds() {
+  for (const el of document.querySelectorAll(".pad")) {
+    const t = maps[mode][bank + el.dataset.pad] || "";
+    const id = mode === "fm1" && t.startsWith("btn:") ? Number(t.slice(4)) : -1;
+    const on = id >= 0 && (leds[id] || 0) > 0.3;
+    el.classList.toggle("lit", on);
+    el.classList.toggle("red", on && id === 13);
+  }
+  const box = $("#leds");
+  if (box.children.length !== 14) box.replaceChildren(...FM1_BTN_NAMES.map((n) => Object.assign(document.createElement("span"), { className: "led", textContent: n })));
+  [...box.children].forEach((el, i) => { el.classList.toggle("on", (leds[i] || 0) > 0.3); el.classList.toggle("red", i === 13); });
 }
 function stick(x, y) {
   const s = $("#stick");
-  if (x !== null) s.style.setProperty("--x", x);
-  if (y !== null) s.style.setProperty("--y", y);
+  if (x !== null) s.style.setProperty("--x", x.toFixed(3));
+  if (y !== null) s.style.setProperty("--y", y.toFixed(3));
 }
 
+// the 25 keys; the MPK's OCT buttons only shift the notes it sends, so the drawn range follows
+// the notes (and the OCT lights show how far it's shifted from C3..C5)
+const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+let base = 48;
+const held = new Set();
+function renderKeys() {
+  const box = $("#keys");
+  box.replaceChildren();
+  const whites = [];
+  for (let i = 0; i < 25; i++) if (![1, 3, 6, 8, 10].includes(i % 12)) whites.push(i);
+  const w = 100 / whites.length;
+  for (let i = 0; i < 25; i++) {
+    const n = base + i, black = [1, 3, 6, 8, 10].includes(i % 12);
+    const el = document.createElement("div");
+    el.className = black ? "bk" : "wk";
+    el.dataset.note = n;
+    if (black) { const left = whites.filter((x) => x < i).length; el.style.left = `calc(${left * w}% - ${w * 0.3}%)`; el.style.width = `${w * 0.6}%`; }
+    else if (i % 12 === 0) el.textContent = NAMES[0] + (n / 12 - 1);
+    if (held.has(n)) el.classList.add("down");
+    box.append(el);
+  }
+  const shift = (base - 48) / 12;
+  $("#octdn").classList.toggle("lit", shift < 0);
+  $("#octup").classList.toggle("lit", shift > 0);
+  $("#octdn").textContent = shift < 0 ? `OCT ${shift}` : "OCT −";
+  $("#octup").textContent = shift > 0 ? `OCT +${shift}` : "OCT +";
+}
+function noteShown(n, on) {
+  if (on) held.add(n); else held.delete(n);
+  if (on && (n < base || n > base + 24)) {
+    while (n < base) base -= 12;
+    while (n > base + 24) base += 12;
+    return renderKeys();
+  }
+  document.querySelector(`#keys [data-note="${n}"]`)?.classList.toggle("down", on);
+}
+
+// ---------------------------------------------------------------- map editor
+function renderEditor() {
+  $("#edtitle").textContent = `What the MPK does in ${MODES[mode].name}`;
+  $("#edgrid").replaceChildren(...CONTROLS.map((ctl) => {
+    const l = document.createElement("label");
+    l.textContent = isKnob(ctl) ? `Knob ${ctl.slice(1)}` : `Pad ${ctl.slice(1)} · bank ${ctl[0]}`;
+    const sel = document.createElement("select");
+    for (const t of MODES[mode].targets[isKnob(ctl) ? "knob" : "pad"]) sel.add(new Option(t.label, t.id));
+    sel.value = maps[mode][ctl] || "none";
+    sel.addEventListener("change", () => {
+      maps[mode][ctl] = sel.value;
+      LS.set("map." + mode, Object.fromEntries(Object.entries(maps[mode]).filter(([k, v]) => MODES[mode].defaults[k] !== v)));
+      renderMpk();
+    });
+    const small = document.createElement("small");
+    small.textContent = bindText(profile[ctl]);
+    l.append(sel, small);
+    return l;
+  }));
+}
+
+renderKeys();
 setMode(mode);
+window.fwsynth = { handle };                 // (the smoke test plays through this, as the MPK would)

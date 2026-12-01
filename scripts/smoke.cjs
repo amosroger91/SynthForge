@@ -1,13 +1,13 @@
-// Smoke test: starts the app hidden, drives one mode through the shell's messages, saves a
-// screenshot and prints page errors (warnings ignored).
-//   npx electron scripts/smoke.cjs            DX7: a note, K8 -> algorithm, a pad -> OP3
-//   npx electron scripts/smoke.cjs fm1 [fw]   FM-1: boots a firmware (default felucca), plays a note,
-//                                             turns KNOB1, presses ENV; smoke-fm1.png
+// Smoke test: starts the app hidden and plays it through the shell's MIDI handler, as the MPK
+// would; saves a screenshot and prints page errors (warnings ignored).
+//   npx electron scripts/smoke.cjs            DX7: a note, K8 -> algorithm, pad A3 -> OP3   (smoke.png)
+//   npx electron scripts/smoke.cjs fm1 [fw]   firmware: starts on its own, switches to fw (default
+//                                             x0x), plays keys, a pad and knobs      (smoke-fm1.png)
 const { app } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const mode = process.argv.includes("fm1") ? "fm1" : "dx7";
-const fw = process.argv[process.argv.indexOf("fm1") + 1] || "felucca";
+const fw = process.argv[process.argv.indexOf("fm1") + 1] || "x0x";
 const errors = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 app.on("web-contents-created", (_e, wc) => {
@@ -20,37 +20,36 @@ app.on("browser-window-created", (_e, win) => {
   win.webContents.once("did-finish-load", async () => {
     const wc = win.webContents;
     const js = (s) => wc.executeJavaScript(s);
-    const post = (m) => js(`document.querySelector("#engine").contentWindow.postMessage(Object.assign({ source: "fwsynth" }, ${JSON.stringify(m)}), location.origin)`);
-    const status = () => js(`document.querySelector("#status").textContent`);
+    const midi = (...bytes) => js(`fwsynth.handle(${JSON.stringify(bytes)})`);
+    const text = (sel) => js(`document.querySelector(${JSON.stringify(sel)})?.textContent`);
     await js(`localStorage.setItem("fwsynth.mode", '"${mode}"'); location.reload()`).catch(() => {});
     await sleep(4000);
     if (mode === "dx7") {
-      console.log("status before:", await status());
-      await post({ type: "midi", bytes: [0x90, 60, 100] });
-      await post({ type: "param", name: "algorithm", value: 127 });
-      await post({ type: "action", name: "sel:3" });
+      console.log("before:", await text("#hint"));
+      await midi(0x90, 60, 100);
+      await midi(0xb0, 8, 127);                    // K8: algorithm
+      await midi(0x99, 38, 100);                   // pad A3: edit OP3
       await sleep(800);
-      console.log("status after: ", await status());
+      console.log("after: ", await text("#hint"));
     } else {
-      console.log("status:", await status());
-      // pick the firmware in the emulator's own list, then Start
-      const picked = await js(`(() => { const d = document.querySelector("#engine").contentDocument, s = d.getElementById("fw");
-        const o = [...s.options].find((o) => o.value === ${JSON.stringify(fw)} || o.text.toLowerCase().startsWith(${JSON.stringify(fw)}));
+      await sleep(8000);                           // it starts on its own
+      console.log("started:", await text("#emustatus"));
+      const picked = await js(`(() => { const s = document.querySelector("#fw");
+        const o = [...s.options].find((o) => o.value === ${JSON.stringify(fw)});
         if (!o) return "not in list (" + s.options.length + " options)";
         s.value = o.value; s.dispatchEvent(new Event("change")); return o.text; })()`);
-      console.log("firmware:", picked);
-      await post({ type: "start" });
-      await sleep(12000);
-      const emuStatus = () => js(`document.querySelector("#engine").contentDocument.getElementById("status")?.textContent`);
-      console.log("emulator:", await emuStatus());
-      await post({ type: "midi", bytes: [0x90, 60, 100] });
-      await post({ type: "enc", i: 3, clicks: 4 });
-      await post({ type: "key", id: 4, down: true });
-      await sleep(300);
-      await post({ type: "key", id: 4, down: false });
-      await post({ type: "midi", bytes: [0x80, 60, 0] });
+      console.log("switched to:", picked);
+      await sleep(10000);
+      console.log("running:", await text("#emustatus"));
+      await midi(0x90, 60, 100); await midi(0x90, 64, 90);          // keys held
+      await midi(0x99, 40, 100);                                    // pad A5 (EDIT) held
+      for (let v = 64; v <= 90; v += 2) await midi(0xb0, 1, v);     // K1 turned (KNOB1)
+      await midi(0xb0, 8, 100);                                     // K8 (MASTER)
+      await midi(0xe0, 0, 100);                                     // bend up
       await sleep(1500);
-      console.log("emulator after input:", await emuStatus());
+      console.log("screen frames arrived:", await js(`document.querySelector("#lcdnote").textContent === ""`));
+      console.log("keys drawn down:", await js(`document.querySelectorAll("#keys .down").length`),
+        "· pads down:", await js(`document.querySelectorAll(".pad.down").length`));
     }
     const img = await wc.capturePage();
     fs.writeFileSync(path.join(__dirname, "..", mode === "dx7" ? "smoke.png" : "smoke-fm1.png"), img.toPNG());

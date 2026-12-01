@@ -10,38 +10,54 @@
 <header>
   <h1>fwsynth</h1>
   <nav id="modes">
-    <button data-mode="fm1">FM-1 firmware</button>
+    <button data-mode="fm1">Firmware</button>
     <button data-mode="dx7">DX7</button>
   </nav>
   <label>Controller <select id="midiin"><option value="">none</option></select><span id="act"></span></label>
-  <label title="channel the keys reach the firmware on">Ch <select id="midich"></select></label>
-  <label title="FM-1 mode: play the panel's own keys instead of sending MIDI notes (for firmwares that ignore MIDI in)"><input type="checkbox" id="panelkeys"> Panel keys</label>
-  <label title="knob movement per encoder click">Knob step <input type="number" id="step" min="1" max="16" value="2"></label>
-  <span id="status"></span>
+  <label title="MIDI channel the keys reach the synth on (M-VAVE's firmware listens on 2, Felucca's parts on 1–4)">Ch <select id="midich"></select></label>
+  <label class="fm1only" title="play the firmware's own keys instead of sending MIDI notes (for firmwares that ignore MIDI in)"><input type="checkbox" id="panelkeys"> Panel keys</label>
+  <label class="fm1only" title="knob movement per encoder click">Knob step <input type="number" id="step" min="1" max="16" value="2"></label>
+  <span class="spacer"></span>
+  <button id="edit" title="change what each knob and pad does">Edit map</button>
+  <button id="learn" title="click a knob or pad on the drawing, then move or hit it on the MPK">Learn</button>
 </header>
 
-<main>
-  <iframe id="engine" title="synth engine" allow="midi; autoplay"></iframe>
-</main>
+<!-- the synth engine: the DX7 page shows here; the firmware's page runs hidden behind the app -->
+<iframe id="engine" title="synth engine" allow="midi; autoplay"></iframe>
 
-<section id="mpk">
-  <div class="mpkhead">
-    <strong>MPK Mini</strong>
-    <span id="modename"></span>
-    <button id="learn" title="click a knob or pad below, then move or hit it on the MPK">Learn controls</button>
-    <button id="resetmap">Reset this mode's map</button>
-    <button id="resetprofile">Reset learned controls</button>
-    <span id="hint"></span>
-  </div>
-  <div class="mpkbody">
-    <div class="joy"><div class="stick" id="stick"></div><small>bend / mod</small></div>
-    <div class="pads">
-      <div class="bank"><small>Bank A</small><div class="grid" id="bankA"></div></div>
-      <div class="bank"><small>Bank B</small><div class="grid" id="bankB"></div></div>
+<main id="stage">
+  <section id="mpkwrap">
+    <div id="hint"></div>
+    <div class="mpk" id="mpk">
+      <div class="brand"><b>AKAI</b> <span>MPK mini</span></div>
+      <div class="left">
+        <div class="joy" title="joystick: pitch bend (left/right), modulation (up)"><div class="stick" id="stick"></div></div>
+        <div class="sbtns">
+          <span>ARP</span><span>TAP</span><span id="octdn">OCT −</span><span id="octup">OCT +</span>
+          <span>FULL LVL</span><span>NOTE RPT</span><span id="bankbtn">BANK A</span><span id="sustain">SUSTAIN</span>
+        </div>
+      </div>
+      <div class="pads" id="pads"></div>
+      <div class="knobs" id="knobs"></div>
+      <div class="keys" id="keys"></div>
     </div>
-    <div class="knobs" id="knobs"></div>
-  </div>
-</section>
+    <div id="editor" hidden>
+      <div class="edhead"><strong id="edtitle"></strong>
+        <button id="resetmap">Reset this mode's map</button>
+        <button id="resetprofile">Reset learned controls</button></div>
+      <div class="edgrid" id="edgrid"></div>
+    </div>
+  </section>
+
+  <aside id="side" class="fm1only">
+    <div class="bezel"><canvas id="lcd" width="240" height="240" aria-label="the firmware's screen"></canvas>
+      <div id="lcdnote">starting…</div></div>
+    <div class="leds" id="leds"></div>
+    <label class="fwpick">Firmware <select id="fw"></select></label>
+    <div class="row"><button id="open">Open .fwsc…</button><input type="file" id="file" accept=".fwsc,.ufw,.bin" hidden>
+      <span id="emustatus"></span></div>
+  </aside>
+</main>
 
 <script type="module" src="shell.js"></script>
 </body>
