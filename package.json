@@ -1,6 +1,6 @@
 {
   "name": "fwsynth",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "SynthForge: a desktop synth running FM-1 community firmwares (fm1-emu) and a DX7, played from any MIDI controller.",
   "main": "main.cjs",
