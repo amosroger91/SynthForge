@@ -182,6 +182,18 @@ app.on('browser-window-created', (_event, win) => {
         await js(`fwsynth.perf().load(${JSON.stringify(editedId)})`);
         assert.deepEqual((await snapshot()).params, edited.params);
       });
+      await check('Refresh firmware restarts the same firmware; Reset clears the knobs', async () => {
+        await js(`document.querySelector('#modes [data-mode="fm1"]').click()`);
+        await until(`document.body.classList.contains('mode-fm1') && document.querySelector('#lcdnote').textContent===''`, 25000);
+        assert.equal(await js(`document.querySelector('#refreshfw').textContent`), '↻ Refresh firmware');
+        const fw = await js(`document.querySelector('#fw').value`);
+        await js(`document.querySelector('#lcdnote').textContent='x';document.querySelector('#refreshfw').click()`);
+        await until(`document.querySelector('#lcdnote').textContent==='' && !document.querySelector('#refreshfw').disabled`, 25000);
+        assert.equal(await js(`document.querySelector('#fw').value`), fw);
+        await js(`fwsynth.handle([0xb0,1,100])`);
+        await js(`document.querySelector('#resetmap').click()`);
+        assert.equal(await js(`[...document.querySelectorAll('#menu .mi.knob')].filter(m=>!m.dataset.t.startsWith('g:')&&!m.dataset.t.startsWith('pb:')&&m.style.getPropertyValue('--v')).length`), 0);
+      });
       await check('offline worker is active and there are no renderer errors', async () => {
         await until(`navigator.serviceWorker.getRegistration().then(r=>r?.active?.state==='activated')`);
         assert.deepEqual(errors, []);

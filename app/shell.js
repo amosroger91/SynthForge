@@ -76,6 +76,7 @@ function setMode(m) {
   for (const b of document.querySelectorAll("#modes button")) b.classList.toggle("on", b.dataset.mode === m);
   document.body.classList.toggle("mode-fm1", m === "fm1");
   document.body.classList.toggle("mode-dx7", m === "dx7");
+  $("#refreshfw").textContent = m === "fm1" ? "↻ Refresh firmware" : "↻ Restart engine";
   renderMenu();
   updateChords();
   loadCh();
@@ -458,10 +459,29 @@ addEventListener("keydown", (e) => {
     disarm(`“${labelOf(t)}” is unbound.`); renderMenu();
   }
 });
+// Reset: this mode's controls back to the starting map, and the knobs back to where they started
+// (DX7: the patch's own values, edits undone; Community: the encoders' pickup forgotten)
 $("#resetmap").addEventListener("click", () => {
   binds[mode] = startingBinds(mode);
-  saveBinds(); renderMenu();
-  hint.textContent = `${MODES[mode].name} controls are back to the starting map (an Akai MPK Mini's factory layout). Pedal and preset bindings stay.`;
+  saveBinds();
+  for (const t of Object.keys(vals)) if (!t.startsWith("g:") && !t.startsWith("pb:")) delete vals[t];
+  rel = new Relative(rel.step);
+  if (mode === "dx7") post({ type: "action", name: "revert" });
+  renderMenu();
+  hint.textContent = `${MODES[mode].name} controls and knobs are reset: the starting map (an Akai MPK Mini's factory layout)`
+    + (mode === "dx7" ? " and the patch as it was loaded." : ".") + " Pedal and preset bindings stay.";
+});
+// Refresh: restart the engine when a firmware hangs (the same firmware comes back; a DX7 keeps its edits)
+$("#refreshfw").addEventListener("click", async () => {
+  const b = $("#refreshfw"), patch = mode === "dx7" ? frame.contentWindow?.fwsynthDx7?.snapshot() : null;
+  b.disabled = true;
+  hint.textContent = mode === "fm1" ? "Restarting the firmware…" : "Restarting the DX7 engine…";
+  try {
+    await load();
+    if (patch) { await engineReady(() => !!frame.contentWindow?.fwsynthDx7?.snapshot()); frame.contentWindow.fwsynthDx7.restore(patch); }
+    hint.textContent = mode === "fm1" ? "Firmware restarted." : "DX7 engine restarted.";
+  } catch (e) { hint.textContent = e.message; }
+  b.disabled = false;
 });
 // a pedal's knob or footswitch, right-clicked on the board
 function learnPedal(target) { arm(target); }
