@@ -7,6 +7,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const ROOT = path.join(__dirname, "app");
+const PORT = process.env.FWSYNTH_TEST ? 0 : 47831;
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript",
   ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm",
@@ -26,7 +27,12 @@ function serve() {
       res.end(data);
     });
   });
-  return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server.address().port)));
+  // a fixed port keeps the page's origin, and so its saved settings and tone library, the same
+  // from launch to launch; any free port if something else holds it
+  return new Promise((ok) => {
+    server.once("error", () => server.listen(0, "127.0.0.1", () => ok(server.address().port)));
+    server.listen(PORT, "127.0.0.1", () => ok(server.address().port));
+  });
 }
 
 // "Install" in the app: VB-Audio's VB-CABLE (bundled unchanged) plus naming it "fwsynth", run
@@ -43,6 +49,78 @@ function installCable() {
   }));
 }
 ipcMain.handle("install-cable", () => installCable());
+
+// ---------------------------------------------------------------- TONE3000
+// The library of NAM amp models and IRs, through TONE3000's API (https://www.tone3000.com/api):
+// their "Select" flow opens TONE3000's own browser in a window, the user signs in and picks a
+// tone there, and we get back a code (PKCE, public client: only the publishable key ships) plus
+// the tone's id. Models are downloaded only when the user picks one; nothing is mirrored.
+const T3K = "https://www.tone3000.com/api/v1";
+const crypto = require("node:crypto");
+function t3kConfig() {
+  for (const f of [path.join(__dirname, "tone3000.json"), path.join(process.resourcesPath || "", "tone3000.json")])
+    try { const c = JSON.parse(fs.readFileSync(f, "utf8")); if (c.clientId) return c; } catch {}
+  return null;
+}
+let t3kToken = null, t3kUrls = new Set(); // (only the model URLs TONE3000 just gave us are fetched)
+const b64url = (b) => b.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+function t3kSelect(format) {
+  const cfg = t3kConfig();
+  if (!cfg) return Promise.resolve({ ok: false, error: "nokey" });
+  const redirect = cfg.redirectUri || "http://127.0.0.1:47831/tone3000/callback";
+  const verifier = b64url(crypto.randomBytes(48)), state = b64url(crypto.randomBytes(16));
+  const challenge = b64url(crypto.createHash("sha256").update(verifier).digest());
+  const q = new URLSearchParams({ client_id: cfg.clientId, redirect_uri: redirect, response_type: "code", code_challenge: challenge,
+    code_challenge_method: "S256", state, prompt: "select_tone", format, menubar: "true" });
+  if (format === "nam") q.set("architecture", "2");
+  return new Promise((ok) => {
+    const win = new BrowserWindow({ width: 1100, height: 820, title: "TONE3000", autoHideMenuBar: true, backgroundColor: "#111",
+      parent: BrowserWindow.getAllWindows()[0], webPreferences: { partition: "persist:tone3000" } });
+    let done = false;
+    const finish = (r) => { if (done) return; done = true; ok(r); if (!win.isDestroyed()) win.close(); };
+    const catchRedirect = async (e, url) => {
+      if (!url.startsWith(redirect)) return;
+      e.preventDefault();
+      const u = new URL(url), p = u.searchParams;
+      if (p.get("state") !== state) return finish({ ok: false, error: "state mismatch" });
+      if (p.get("error")) return finish({ ok: false, error: p.get("error") });
+      if (!p.get("code") || !p.get("tone_id")) return finish({ ok: false, error: "cancelled" });
+      try {
+        const tr = await fetch(T3K + "/oauth/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ grant_type: "authorization_code", code: p.get("code"), code_verifier: verifier, redirect_uri: redirect, client_id: cfg.clientId }) });
+        const tok = await tr.json();
+        if (!tok.access_token) return finish({ ok: false, error: tok.error_description || tok.error || "sign-in failed" });
+        t3kToken = tok.access_token;
+        const id = p.get("tone_id");
+        const tone = await t3kGet("/tones/" + id);
+        let models = (await t3kGet(`/models?tone_id=${id}&page_size=300` + (format === "nam" ? "&architecture=2" : ""))).data || [];
+        if (!models.length && format === "nam") models = (await t3kGet(`/models?tone_id=${id}&page_size=300&architecture=1`)).data || [];
+        t3kUrls = new Set(models.map((m) => m.model_url));
+        finish({ ok: true, tone, models: models.map((m) => ({ id: m.id, name: m.name, size: m.size, url: m.model_url, arch: m.architecture_version })) });
+      } catch (err) { finish({ ok: false, error: String(err.message || err) }); }
+    };
+    win.webContents.on("will-redirect", catchRedirect);
+    win.webContents.on("will-navigate", catchRedirect);
+    win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: "deny" }; });
+    win.on("closed", () => finish({ ok: false, error: "cancelled" }));
+    win.loadURL(T3K + "/oauth/authorize?" + q);
+  });
+}
+async function t3kGet(p) {
+  const r = await fetch(T3K + p, { headers: { Authorization: "Bearer " + t3kToken } });
+  if (!r.ok) throw new Error(`TONE3000 ${r.status} on ${p.split("?")[0]}`);
+  return r.json();
+}
+// one model file, by the model_url TONE3000 gave for the tone just picked
+async function t3kDownload(url) {
+  if (!t3kToken || !t3kUrls.has(url)) return { ok: false, error: "not a TONE3000 model" };
+  const r = await fetch(url, { headers: { Authorization: "Bearer " + t3kToken } });
+  if (!r.ok) return { ok: false, error: "download failed (" + r.status + ")" };
+  return { ok: true, data: new Uint8Array(await r.arrayBuffer()) };
+}
+ipcMain.handle("t3k-select", (_e, format) => t3kSelect(format === "ir" ? "ir" : "nam"));
+ipcMain.handle("t3k-download", (_e, url) => t3kDownload(String(url)));
+ipcMain.handle("t3k-configured", () => !!t3kConfig());
 
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 

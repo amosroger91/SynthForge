@@ -7,6 +7,7 @@ import {
   KNOBS, CONTROLS, isKnob, defaultProfile, matchControl, bindingFrom, MODES, targetLabel, Relative, fm1KeyId,
 } from "./mapping.js";
 import { identify, suggest, voice, noteName, NOTE_NAMES } from "./chords.js";
+import { initSound } from "./sound.js";
 import { guessFromAbout, countSounding, learn as learnVoices, badge, limitOf, markMono } from "./voices.js";
 
 const $ = (s) => document.querySelector(s);
@@ -574,13 +575,15 @@ async function applyHear() {
 hearSel.addEventListener("change", () => { LS.set("hearon", hearSel.selectedOptions[0].text); applyHear(); });
 setInterval(applyHear, 1000); // the engine page reloads with each mode/firmware switch
 
+const finalOut = () => frame.contentWindow?.fwsynthFinal || frame.contentWindow?.fwsynthOut;
 async function wireSend() {
-  const out = frame.contentWindow?.fwsynthOut;
+  const out = finalOut();
   if (!sendSel.value || !out) {
     if (!sendSel.value) { sendEl.pause(); sendEl.srcObject = null; }
     return;
   }
   if (out !== sendOut) {
+    if (sendOut && sendDest) try { sendOut.disconnect(sendDest); } catch {} // (the pre-amp tap, once the chain is in)
     sendDest = out.context.createMediaStreamDestination();
     out.connect(sendDest);
     sendOut = out;
@@ -606,9 +609,10 @@ $("#cableinstall").addEventListener("click", async () => {
 });
 sendSel.addEventListener("change", () => { LS.set("sendto", sendSel.value ? sendSel.selectedOptions[0].text : ""); sendOut = null; listOutputs(); });
 navigator.mediaDevices?.addEventListener("devicechange", listOutputs);
-setInterval(() => { if (sendSel.value && frame.contentWindow?.fwsynthOut !== sendOut) wireSend(); }, 1000);
+setInterval(() => { if (sendSel.value && finalOut() !== sendOut) wireSend(); }, 1000);
 listOutputs();
 
+const sound = initSound({ LS, hint, frame });
 renderKeys();
 setMode(mode);
-window.fwsynth = { handle, measureVoices, hear: () => ({ sink: frame.contentWindow?.fwsynthOut?.context.sinkId, picked: hearSel.selectedOptions[0]?.text }), send: () => ({ playing: !sendEl.paused, sink: sendEl.sinkId, tracks: sendEl.srcObject?.getAudioTracks().length || 0 }) };                 // (the smoke test plays through this, as the MPK would)
+window.fwsynth = { handle, measureVoices, fx: () => sound.status(), addFile: (f, k) => sound.addFile(f, k), hear: () => ({ sink: frame.contentWindow?.fwsynthOut?.context.sinkId, picked: hearSel.selectedOptions[0]?.text }), send: () => ({ playing: !sendEl.paused, sink: sendEl.sinkId, tracks: sendEl.srcObject?.getAudioTracks().length || 0 }) };                 // (the smoke test plays through this, as the MPK would)

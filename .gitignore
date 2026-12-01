@@ -9,3 +9,8 @@ trace-*.png
 dist/
 installer/vbcable/*
 !installer/vbcable/README.md
+app/fx/fx.js
+app/fx/nam-worklet.js
+app/fx/nam-engine.wasm
+tone3000.json
+fx-check.png

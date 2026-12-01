@@ -29,6 +29,37 @@
   <button id="learn" title="click a knob or pad on the drawing, then move or hit it on the MPK">Learn</button>
 </header>
 
+<!-- the sound after the synth, in both modes: amp model (NAM) -> cab/room (IR) -> master -->
+<div id="fxbar">
+  <label class="master" title="fwsynth's overall volume, up to 150 %">Master <input type="range" id="master" min="0" max="150" step="1" value="100"><output id="masterval">100%</output></label>
+  <div class="slot" id="slot-nam" data-kind="nam">
+    <button class="power" aria-pressed="false" title="amp model on/off">AMP</button>
+    <div class="tone"><img class="art" alt="" hidden><div class="who"><select class="pick" title="your amp models (.nam)"></select><span class="by"></span></div></div>
+    <label title="how hard the synth hits the amp model">Drive <input type="range" class="knob" id="drive" min="-24" max="24" step="1" value="0"><output>0 dB</output></label>
+    <button class="t3k" title="pick an amp model from TONE3000's library"><img src="t3k/t3k.svg" alt="T3K"> Browse</button>
+    <button class="file" title="load a .nam file from this computer (or drop one on the window)">File…</button>
+    <button class="del" title="remove this model from your list">✕</button>
+  </div>
+  <div class="slot" id="slot-ir" data-kind="ir">
+    <button class="power" aria-pressed="false" title="cab / room IR on/off">CAB</button>
+    <div class="tone"><img class="art" alt="" hidden><div class="who"><select class="pick" title="your impulse responses (.wav)"></select><span class="by"></span></div></div>
+    <label title="IR wet/dry">Mix <input type="range" class="knob" id="mix" min="0" max="100" step="1" value="100"><output>100%</output></label>
+    <button class="t3k" title="pick a cab or room IR from TONE3000's library"><img src="t3k/t3k.svg" alt="T3K"> Browse</button>
+    <button class="file" title="load an IR (.wav) from this computer (or drop one on the window)">File…</button>
+    <button class="del" title="remove this IR from your list">✕</button>
+  </div>
+  <a class="powered" href="https://www.tone3000.com" target="_blank" rel="noopener" title="NAM amp models and IRs from TONE3000">Powered by <img src="t3k/tone3000.svg" alt="TONE3000"></a>
+  <input type="file" id="fxfile" hidden>
+</div>
+<dialog id="t3kpick">
+  <form method="dialog">
+    <header><img class="art" alt=""><div><b class="title"></b><div class="by"></div><div class="lic"></div></div></header>
+    <p>This tone has several models. Pick one:</p>
+    <div class="models"></div>
+    <footer><a class="powered" href="https://www.tone3000.com" target="_blank" rel="noopener">Powered by <img src="t3k/tone3000.svg" alt="TONE3000"></a><button value="">Cancel</button></footer>
+  </form>
+</dialog>
+
 <!-- Community: which firmware, and how the MPK plays it -->
 <div id="fwbar" class="fm1only">
   <label class="fwpick">Firmware <select id="fw"><option>loading the community firmwares…</option></select></label>
