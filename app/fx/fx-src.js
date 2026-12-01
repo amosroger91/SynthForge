@@ -11,6 +11,7 @@
 import { NamEngine } from "neural-amp-modeler-wasm/engine";
 import * as Tone from "tone";
 import { PEDALS } from "../pedals.js";
+import { createVoiceCleanup } from "../voice-cleanup.js";
 
 const fx = { ctx: null, master: null, synthIn: null, out: null, chains: {}, engine: null, auxStream: null, auxSrc: null, auxGain: null };
 let wiring = Promise.resolve();
@@ -145,9 +146,25 @@ function nodes(ctx) {
   window.fwsynthFinal = fx.master;
   fx.engine = null; fx.out = null; fx.auxSrc = null; fx.auxStream = null;
   fx.auxGain = ctx.createGain();
+  fx.cleanup = null; fx.cleanupOn = false; fx.cleanupError = null;
   fx.chains = { synth: new Chain(ctx), aux: new Chain(ctx) };
   fx.auxGain.connect(fx.chains.aux.in);
   for (const c of Object.values(fx.chains)) c.out.connect(fx.master);
+}
+
+async function setCleanup(on) {
+  if (!on) fx.cleanupError = null;
+  if (on && !fx.cleanup) {
+    try { fx.cleanup = await createVoiceCleanup(fx.ctx, new URL("./voice-gate-worklet.js", import.meta.url).href); fx.cleanupError = null; }
+    catch (e) { fx.cleanupError = "Voice cleanup couldn't start: " + (e.message || e); }
+  }
+  const enabled = !!(on && fx.cleanup);
+  if (enabled === fx.cleanupOn) return;
+  if (fx.cleanupOn) { fx.auxGain.disconnect(fx.cleanup.input); fx.cleanup.output.disconnect(fx.chains.aux.in); }
+  else fx.auxGain.disconnect(fx.chains.aux.in);
+  if (enabled) { fx.auxGain.connect(fx.cleanup.input); fx.cleanup.output.connect(fx.chains.aux.in); }
+  else fx.auxGain.connect(fx.chains.aux.in);
+  fx.cleanupOn = enabled;
 }
 
 // the aux input: a MediaStream the shell opened (an audio interface's input)
@@ -168,6 +185,7 @@ window.fwsynthFx = {
       nodes(out.context);
       if (fx.out !== out) { try { out.disconnect(out.context.destination); } catch {} out.connect(fx.chains.synth.in); fx.out = out; }
       setAux(s.aux?.on ? s.aux.stream || null : null);
+      await setCleanup(!!(s.aux?.on && s.aux.cleanup));
       fx.auxGain.gain.setTargetAtTime(Math.pow(10, (s.aux?.gain || 0) / 20), fx.ctx.currentTime, 0.02);
       await fx.chains.synth.apply({ ...s.synth, on: s.synthOn !== false });
       await fx.chains.aux.apply({ ...s.auxChain, on: !!s.aux?.on });
@@ -178,7 +196,8 @@ window.fwsynthFx = {
   // the synth chain's status at the top level (as before), the aux chain's under .aux
   status: () => fx.ctx ? ({ ...fx.chains.synth.status(), master: fx.master?.gain.value, rate: fx.ctx.sampleRate, error: fx.error || null,
     baseLatency: fx.ctx.baseLatency, outputLatency: fx.ctx.outputLatency,
-    aux: { ...fx.chains.aux.status(), live: !!fx.auxSrc, error: fx.auxError || null } }) : {},
+    aux: { ...fx.chains.aux.status(), live: !!fx.auxSrc, error: fx.auxError || null,
+      cleanup: { enabled: fx.cleanupOn, error: fx.cleanupError } } }) : {},
   // input level of the aux (0..1 peak), for the meter
   auxLevel() {
     if (!fx.auxSrc) return 0;

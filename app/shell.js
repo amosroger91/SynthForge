@@ -13,6 +13,7 @@ import { identify, suggest, voice, noteName, NOTE_NAMES } from "./chords.js";
 import { initSound } from "./sound.js";
 import { initPerf } from "./perf.js";
 import { initOffline } from "./offline.js";
+import { initMetronome } from "./metronome.js";
 import { HeldNotes } from "./notes.js";
 import { initSections, summary, isOpen } from "./sections.js";
 import { initAgent } from "./agent/chat.js";
@@ -723,6 +724,10 @@ async function listOutputs() {
 // which would send the sound only into the cable, so "Windows default" is offered only while the
 // default is a real device; otherwise the speakers/headphones are picked. Kept by name.
 const hearSel = $("#hearon");
+const metronome = initMetronome({ LS,
+  getSink: () => ({ id: hearSel.value, available: !!hearSel.options.length }),
+  say: text => { hint.textContent = text; }, onChange: () => perf?.refresh(),
+});
 const CABLE = /VB-Audio Virtual Cable/i;
 function listHear(outs, def) {
   const want = hearSel.options.length ? hearSel.selectedOptions[0]?.text : LS.get("hearon", null);
@@ -738,8 +743,10 @@ function listHear(outs, def) {
 }
 async function applyHear() {
   const ctx = frame.contentWindow?.fwsynthOut?.context;
-  if (!ctx?.setSinkId || !hearSel.options.length) return;
-  try { if (ctx.sinkId !== hearSel.value) await ctx.setSinkId(hearSel.value); }
+  try {
+    if (ctx?.setSinkId && hearSel.options.length && ctx.sinkId !== hearSel.value) await ctx.setSinkId(hearSel.value);
+    await metronome.setOutput();
+  }
   catch (e) { hint.textContent = "Hear on: " + e.message; }
 }
 hearSel.addEventListener("change", () => { LS.set("hearon", hearSel.selectedOptions[0].text); applyHear(); });
@@ -801,12 +808,10 @@ const slot = (k, name) => {
   return s.querySelector(".power").getAttribute("aria-pressed") === "true" ? `${name} ${pick(s.querySelector(".pick")) || "on"}` : `${name} off`;
 };
 function summarize() {
-  const set = $("#setsel").value ? pick($("#setsel")) : "";
-  summary("perf", [$("#perfnow").textContent.trim(), set ? "setlist " + set : ""].filter((x) => x && x !== "–").join(" · ") || "no preset loaded");
   summary("fw", $("#fwname").textContent !== "–" ? $("#fwname").textContent + " · " + $("#fwbar .vbadge").textContent : "");
   summary("engine", [dx7Name, dx7Bank].filter(Boolean).join(" · ") + " · 6 operators");
   const edit = $("#chainsel .on")?.textContent || "SYNTH";
-  summary("amp", `${edit} chain · ${slot("nam", "Amp")} · ${slot("ir", "Cab")}` + ($("#auxon").getAttribute("aria-pressed") === "true" ? " · aux in on" : ""));
+  summary("amp", `${edit} chain · ${slot("nam", "Amp")} · ${slot("ir", "Cab")}` + ($("#auxon").getAttribute("aria-pressed") === "true" ? " · aux in on" : "") + (sound.status()?.aux?.cleanup?.enabled ? " · voice cleanup on" : ""));
   const peds = [...document.querySelectorAll("#board .pedal")], on = peds.filter((p) => p.classList.contains("on"));
   summary("board", peds.length ? `${on.length} of ${peds.length} on` + (on.length ? " · " + on.map((p) => p.querySelector(".model")?.textContent || "").filter(Boolean).slice(0, 5).join(" → ") : "") : "no pedals yet");
   summary("controls", `${document.querySelectorAll("#menu .mi:not(.unbound)").length} bound · last: ${$("#lastin").textContent}`);
@@ -857,6 +862,7 @@ const liveToggles = () => {
     { label: "AMP", on: st.amp, click: () => sound.toggleSlot("nam") },
     { label: "CAB", on: st.cab, click: () => sound.toggleSlot("ir") },
     { label: "AUX IN", on: st.aux, click: () => sound.setAuxOn(!st.aux) },
+    { label: `Metronome · ${metronome.state().bpm} BPM`, on: metronome.state().running, click: () => metronome.toggle().catch(e => { hint.textContent = e.message; }) },
     ...sound.targets().pad.map((p) => ({ label: p.label.replace(/ on\/off$/, ""), on: sound.pedalOn(p.id.split(":")[1]), click: () => sound.control(p.id, null, true) })),
   ];
   return { master: st.master, items, setMaster: (v) => sound.setLevel("master", v / 150) };
@@ -884,7 +890,7 @@ syncPedalTargets();
 renderKeys();
 setMode(mode).catch((e) => { hint.textContent = e.message; });
 // (the test scripts play through this, as a controller would)
-window.fwsynth = { handle, measureVoices, board: () => sound.board, binds: () => binds, perf: () => perf, sound: () => sound,
+window.fwsynth = { handle, measureVoices, board: () => sound.board, binds: () => binds, perf: () => perf, sound: () => sound, metronome: () => metronome,
   fx: () => sound.status(), addFile: (f, k) => sound.addFile(f, k),
   hear: () => ({ sink: frame.contentWindow?.fwsynthOut?.context.sinkId, picked: hearSel.selectedOptions[0]?.text }),
   send: () => ({ playing: !sendEl.paused, sink: sendEl.sinkId, tracks: sendEl.srcObject?.getAudioTracks().length || 0 }) };

@@ -28,13 +28,7 @@ app.on('browser-window-created', (_event, win) => {
     };
     const check = async (name, fn) => { await fn(); checks++; console.log('PASS:', name); };
     const snapshot = () => js(`document.querySelector('#engine').contentWindow.fwsynthDx7.snapshot()`);
-    const saveAs = async name => {
-      await js(`document.querySelector('#perfnew').click()`);
-      await until(`!!document.querySelector('#askdlg[open]')`);
-      await js(`document.querySelector('#askdlg input').value=${JSON.stringify(name)};document.querySelector('#askdlg').close('ok')`);
-      await until(`fwsynth.perf().list().some(p=>p.name===${JSON.stringify(name)})`);
-      return js(`document.querySelector('#perfsel').value`);
-    };
+    const saveAs = name => js(`fwsynth.perf().saveAs(${JSON.stringify(name)}).id`);
     const shot = async name => {
       win.moveTop();
       wc.invalidate();
@@ -48,6 +42,30 @@ app.on('browser-window-created', (_event, win) => {
       await until(`!!window.fwsynth`);
       await js(`document.querySelector('#modes [data-mode="dx7"]').click()`);
       await until(`!!document.querySelector('#engine').contentWindow.fwsynthDx7?.snapshot()`);
+      await check('metronome is audible only on Hear on and stays out of the virtual output', async () => {
+        await until(`!!document.querySelector('#engine').contentWindow.fwsynthFinal && document.querySelector('#hearon').options.length>0`);
+        await js(`fwsynth.metronome().set({bpm:240,beats:3,volume:50});document.querySelector('#metrotoggle').click()`);
+        await until(`fwsynth.metronome().state().running`);
+        const levels = await js(`(async () => {
+          const m=fwsynth.metronome(), record=document.querySelector('#engine').contentWindow.fwsynthFinal;
+          const monitor=m.ctx.createAnalyser();monitor.fftSize=1024;m.output.connect(monitor);
+          const send=record.context.createMediaStreamDestination();record.connect(send);
+          const source=record.context.createMediaStreamSource(send.stream), recording=record.context.createAnalyser();recording.fftSize=1024;source.connect(recording);
+          let click=0, virtual=0;
+          const a=new Float32Array(1024), b=new Float32Array(1024);
+          for(let i=0;i<45;i++) {monitor.getFloatTimeDomainData(a);recording.getFloatTimeDomainData(b);for(const v of a)click=Math.max(click,Math.abs(v));for(const v of b)virtual=Math.max(virtual,Math.abs(v));await new Promise(r=>setTimeout(r,25));}
+          m.output.disconnect(monitor);record.disconnect(send);source.disconnect();send.stream.getTracks().forEach(t=>t.stop());
+          return {click,virtual,separate:m.ctx!==record.context,sink:m.state().sinkId,expected:document.querySelector('#hearon').value};
+        })()`);
+        assert.ok(levels.click>0.02, JSON.stringify(levels));
+        assert.ok(levels.virtual<0.000001, JSON.stringify(levels));
+        assert.equal(levels.separate,true);assert.equal(levels.sink,levels.expected);
+        await js(`window.__metroContext=fwsynth.metronome().ctx;document.querySelector('#refreshfw').click()`);
+        await until(`!document.querySelector('#refreshfw').disabled && !!document.querySelector('#engine').contentWindow.fwsynthDx7?.snapshot()`);
+        assert.equal(await js(`fwsynth.metronome().state().running && fwsynth.metronome().ctx===__metroContext`),true);
+        await js(`document.querySelector('#metrotoggle').click();fwsynth.metronome().set({bpm:120,beats:4,volume:30})`);
+        assert.equal(await js(`fwsynth.metronome().state().running`),false);
+      });
       let edited, editedId;
       await check('DX7 sliders retain their nodes and focus during edits and MIDI updates', async () => {
         const result = await js(`(() => {
@@ -129,19 +147,19 @@ app.on('browser-window-created', (_event, win) => {
         const closed = await heights();
         assert.ok(closed.workspace >= 350, JSON.stringify(closed));
         assert.ok(closed.controls >= 350, JSON.stringify(closed));
-        await js(`document.querySelector('#pedalsbtn').click();fwsynth.board().add('post','delay')`);await sleep(100);
+        await js(`document.querySelector('#sec-board .secbtn').click();fwsynth.board().add('post','delay')`);await sleep(100);
         const open = await heights();
         assert.ok(open.workspace >= 180, JSON.stringify(open));assert.ok(open.controls >= 180, JSON.stringify(open));
         assert.ok(open.keyboard <= open.viewport + 1, 'keyboard remains in the viewport');
-        assert.equal(await js(`document.querySelector('#sec-board').classList.contains('closed')`), false, 'PEDALS opens the pedalboard section');
+        assert.equal(await js(`document.querySelector('#sec-board').classList.contains('closed')`), false, 'the section header opens the pedalboard');
         await js(`document.querySelector('#sec-amp .secbtn').click();document.querySelector('#sec-board .secbtn').click()`);
         assert.equal(await js(`document.querySelector('#sec-amp').classList.contains('closed') && document.querySelector('#sec-board').classList.contains('closed')`), true);
         await until(`/of 1 on|1 of 1/.test(document.querySelector('#sec-board .secsum').textContent)`, 3000);
         assert.equal(await js(`JSON.parse(localStorage.getItem('fwsynth.sec.board'))`), false, 'folded sections are remembered');
         assert.match(await js(`document.querySelector('#sec-engine .secsum').textContent`), /6 operators/);
-        await js(`document.querySelector('#engine').contentDocument.querySelector('.fold[data-fold="ops"]').click()`);
+        await js(`document.querySelector('#engine').scrollIntoView({block:'start'});document.querySelector('#engine').contentDocument.querySelector('.fold[data-fold="ops"]').click()`);
         await until(`document.querySelector('#engine').contentDocument.querySelector('#f-ops').classList.contains('closed')`, 2000);
-        await sleep(400);
+        await until(`parseInt(document.querySelector('#engine').style.height) < 400`, 4000);
         assert.ok(await js(`parseInt(document.querySelector('#engine').style.height) < 400`), 'the DX7 page shrinks when its operators fold');
         await js(`document.querySelector('#engine').contentDocument.querySelector('.fold[data-fold="ops"]').click()`);
         await shot('ui-check.png');
@@ -162,13 +180,45 @@ app.on('browser-window-created', (_event, win) => {
         assert.equal(sound.chains.synth.board.post[0].type, 'delay');
         await js(`document.querySelector('#auxon').click()`);
       });
-      await check('setlists switch sounds and Live mode has working song tiles', async () => {
+      await check('microphone cleanup enables noise suppression automatically and can be bypassed', async () => {
+        await js(`document.querySelector('#auxdev').selectedOptions[0].dataset.microphone='true';document.querySelector('#auxon').click()`);
+        await until(`fwsynth.fx()?.aux?.cleanup?.enabled===true`);
+        assert.equal(await js(`fwsynth.sound().inputConstraints().noiseSuppression`),true);
+        assert.equal(await js(`fwsynth.sound().inputConstraints().autoGainControl`),false);
+        assert.equal(await js(`fwsynth.sound().snapshot().aux.cleanup`),'auto');
+        await js(`if(document.querySelector('#sec-amp').classList.contains('closed'))document.querySelector('#sec-amp .secbtn').click();document.querySelector('#auxbox').scrollIntoView({block:'center'});document.querySelector('#metrosettings').click()`);
+        await shot('ui-check.png');
+        await js(`document.querySelector('#metrosettings').click()`);
+        await js(`document.querySelector('#auxcleanup').value='off';document.querySelector('#auxcleanup').dispatchEvent(new Event('change'))`);
+        await until(`fwsynth.fx()?.aux?.cleanup?.enabled===false && fwsynth.sound().inputConstraints().noiseSuppression===false`);
+        await js(`document.querySelector('#auxdev').selectedOptions[0].dataset.microphone='false';document.querySelector('#auxcleanup').value='on';document.querySelector('#auxcleanup').dispatchEvent(new Event('change'))`);
+        await until(`fwsynth.fx()?.aux?.cleanup?.enabled===true`);
+        assert.equal(await js(`fwsynth.sound().inputConstraints().noiseSuppression`),true);
+        await js(`document.querySelector('#auxon').click();document.querySelector('#auxcleanup').value='auto';document.querySelector('#auxcleanup').dispatchEvent(new Event('change'))`);
+      });
+      await check('voice filters reduce rumble, hiss and idle noise while passing speech-level sound', async () => {
+        const result=await js(`(async()=>{
+          const {createVoiceCleanup}=await import('/voice-cleanup.js');
+          const ctx=new OfflineAudioContext(1,96000,48000), clean=await createVoiceCleanup(ctx,new URL('/fx/voice-gate-worklet.js',location.href).href);
+          const frequencies=new Float32Array([20,1000,20000]),mag=new Float32Array(3),phase=new Float32Array(3);
+          clean.rumble.getFrequencyResponse(frequencies,mag,phase);const low=mag[0];clean.hiss.getFrequencyResponse(frequencies,mag,phase);const high=mag[2];
+          const buffer=ctx.createBuffer(1,96000,48000),data=buffer.getChannelData(0);
+          for(let i=0;i<data.length;i++)data[i]=(i<24000?0.1:0.0004)*Math.sin(i*2*Math.PI*440/48000);
+          const src=ctx.createBufferSource();src.buffer=buffer;src.connect(clean.input);clean.output.connect(ctx.destination);src.start();
+          const samples=(await ctx.startRendering()).getChannelData(0);
+          const rms=(a,b)=>{let sum=0;for(let i=a;i<b;i++)sum+=samples[i]*samples[i];return Math.sqrt(sum/(b-a));};
+          const speech=rms(8000,20000),idle=rms(80000,94000);clean.dispose();return {low,high,speech,idle};
+        })()`);
+        assert.ok(result.low<0.1 && result.high<0.1,JSON.stringify(result));
+        assert.ok(result.speech>0.03,JSON.stringify(result));
+        assert.ok(result.idle<0.00002,JSON.stringify(result));
+      });
+      await check('saved-sound navigation and Live mode work without a Performance panel', async () => {
         const second = await saveAs('Second sound');
-        await js(`document.querySelector('#setedit').click();document.querySelector('#setadd').click();document.querySelector('#setadd').click()`);
-        await js(`(() => {const picks=document.querySelectorAll('#setsongs select');picks[0].value=${JSON.stringify(editedId)};picks[0].dispatchEvent(new Event('change'));picks[1].value=${JSON.stringify(second)};picks[1].dispatchEvent(new Event('change'));document.querySelector('#setdlg').close();const s=document.querySelector('#setsel');s.value=s.options[1].value;s.dispatchEvent(new Event('change'));})()`);
-        await until(`document.querySelector('#perfsel').value===${JSON.stringify(editedId)}`);
-        await js(`document.querySelector('#perfnext').click()`);
-        await until(`document.querySelector('#perfsel').value===${JSON.stringify(second)}`);
+        assert.equal(await js(`document.querySelector('#sec-perf')`), null);
+        await js(`fwsynth.perf().load(${JSON.stringify(editedId)})`);
+        await js(`fwsynth.perf().step(1)`);
+        assert.equal(await js(`fwsynth.perf().current()`), second);
         await js(`document.documentElement.requestFullscreen=()=>Promise.resolve();document.querySelector('#livebtn').click()`);
         assert.equal(await js(`document.querySelector('#live').hidden`), false);
         assert.equal(await js(`document.querySelectorAll('#livelist .tile').length`), 2);

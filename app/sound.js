@@ -6,6 +6,7 @@
 // licence and art as TONE3000 asks). The chain itself runs in the engine page (fx/fx.js); this
 // side keeps the settings and hands them over whenever they change or the engine page reloads.
 import { initBoard } from "./board.js";
+import { cleanupEnabled, isMicrophone } from "./voice-gate.js";
 const $ = (s) => document.querySelector(s);
 
 export function initSound({ LS, hint, frame, onLearn, source }) {
@@ -19,7 +20,7 @@ export function initSound({ LS, hint, frame, onLearn, source }) {
     chains: { synth: chainOf({ drive: LS.get("fx.drive", 0), mix: LS.get("fx.mix", 100), namOn: LS.get("fx.namOn", false), irOn: LS.get("fx.irOn", false),
       nam: LS.get("fx.nam", null), ir: LS.get("fx.ir", null), board: LS.get("fx.board", null) }), aux: chainOf() },
   };
-  fxs.aux = { on: false, device: null, gain: 0, synthOn: true, ...(fxs.aux || {}) };
+  fxs.aux = { on: false, device: null, gain: 0, synthOn: true, cleanup: "auto", ...(fxs.aux || {}) };
   fxs.edit = fxs.edit === "aux" ? "aux" : "synth";
   let over = null;                                         // a chain other than the one on screen, for a moment (pedal control)
   const ch = () => fxs.chains[over || fxs.edit];
@@ -88,6 +89,8 @@ export function initSound({ LS, hint, frame, onLearn, source }) {
     $("#auxon").setAttribute("aria-pressed", String(fxs.aux.on));
     $("#synthon").setAttribute("aria-pressed", String(fxs.aux.synthOn));
     $("#auxgain").value = fxs.aux.gain; $("#auxgain").nextElementSibling.value = (fxs.aux.gain > 0 ? "+" : "") + fxs.aux.gain + " dB";
+    $("#auxcleanup").value = fxs.aux.cleanup;
+    $("#cleanupstatus").textContent = wantsCleanup() ? "Voice cleanup ready" : "Unprocessed input";
     document.body.classList.toggle("auxlive", fxs.aux.on);
     board?.render();
     onChange?.();
@@ -112,15 +115,17 @@ export function initSound({ LS, hint, frame, onLearn, source }) {
       return { drive: c.drive, mix: c.mix / 100, namOn: !!(c.namOn && nam), irOn: !!(c.irOn && ir), namText: nam?.data || null, irData: ir?.data || null, board: c.board, ids: [nam?.id, ir?.id] };
     };
     const state = { master: fxs.master / 100, synthOn: fxs.aux.synthOn, synth: chainState(fxs.chains.synth), auxChain: chainState(fxs.chains.aux),
-      aux: { on: fxs.aux.on && !!auxStream, gain: fxs.aux.gain, stream: auxStream } };
-    const key = JSON.stringify([state.master, state.synthOn, state.aux.on, state.aux.gain, auxStream?.id,
+      aux: { on: fxs.aux.on && !!auxStream, gain: fxs.aux.gain, stream: auxStream, cleanup: wantsCleanup() } };
+    const key = JSON.stringify([state.master, state.synthOn, state.aux.on, state.aux.gain, state.aux.cleanup, auxStream?.id,
       ...[state.synth, state.auxChain].map((c) => [c.drive, c.mix, c.namOn, c.irOn, c.ids, c.board])]);
     if (!force && sent?.w === w && sent.key === key) return;
     sent = { w, key };
     w.fwsynthFx.apply(state).then(() => {
       const st = w.fwsynthFx.status();
+      $("#cleanupstatus").textContent = st.aux?.cleanup?.error ? "Voice cleanup unavailable" : st.aux?.cleanup?.enabled ? "Voice cleanup on" : wantsCleanup() ? "Voice cleanup ready" : "Unprocessed input";
       if (st.pedalError || st.aux?.pedalError) say("A pedal didn't load: " + (st.pedalError || st.aux.pedalError));
       else if (st.aux?.error) say("Aux input: " + st.aux.error);
+      else if (st.aux?.cleanup?.error) say(st.aux.cleanup.error);
       else if (st.namError) say("Amp model didn't load: " + st.namError);
       else if (st.irError) say("IR didn't load: " + st.irError);
     });
@@ -134,10 +139,11 @@ export function initSound({ LS, hint, frame, onLearn, source }) {
   for (const b of document.querySelectorAll("#chainsel button")) b.addEventListener("click", () => { fxs.edit = b.dataset.chain; saveFx(); render(); });
 
   // ---------------------------------------------------------------- the aux input
-  // An audio input (an interface's guitar input, a line in) through its own chain. Opened with
-  // every browser processing off (no echo cancelling, noise suppression or gain riding).
-  let auxStream = null;
+  // Instruments remain unprocessed. Microphones can use browser noise reduction
+  // plus the voice EQ / expander / compressor in the aux audio graph.
+  let auxStream = null, auxRequest = 0;
   const auxSel = $("#auxdev");
+  const wantsCleanup = () => cleanupEnabled(fxs.aux.cleanup, auxSel.selectedOptions[0]?.dataset.microphone === "true");
   const inputs = async () => (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput" && d.deviceId !== "communications");
   async function listInputs() {
     let ins = await inputs();
@@ -146,33 +152,48 @@ export function initSound({ LS, hint, frame, onLearn, source }) {
       ins = await inputs();
     }
     ins = ins.filter((d) => !/VB-Audio Virtual Cable/i.test(d.label)); // (SynthForge's own output: it would feed back)
-    auxSel.replaceChildren(...ins.map((d) => new Option(d.deviceId === "default" ? "Windows default input" : d.label || "input", d.deviceId)));
+    auxSel.replaceChildren(...ins.map((d) => {
+      const option = new Option(d.deviceId === "default" ? "Windows default input" : d.label || "input", d.deviceId);
+      const label = [d.label, d.deviceId === "default" ? ins.find(x => x.deviceId !== "default" && x.groupId === d.groupId)?.label : ""].filter(Boolean).join(" ");
+      option.dataset.microphone = String(isMicrophone(label));
+      return option;
+    }));
     const o = [...auxSel.options].find((o) => o.text === fxs.aux.device) || auxSel.options[0];
     if (o) auxSel.value = o.value;
+    render();
+    if (fxs.aux.on) await openAux();
+    apply(true);
   }
   async function openAux() {
-    const want = auxSel.value;
-    if (auxStream && auxStream._dev === want && auxStream.active) return auxStream;
+    const want = auxSel.value, cleanup = wantsCleanup();
+    if (auxStream && auxStream._dev === want && auxStream._cleanup === cleanup && auxStream.active) return auxStream;
+    const request = ++auxRequest;
     auxStream?.getTracks().forEach((t) => t.stop()); auxStream = null;
     try {
-      auxStream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: want ? { exact: want } : undefined,
-        echoCancellation: false, noiseSuppression: false, autoGainControl: false, latency: 0 } });
-      auxStream._dev = want;
-    } catch (e) { say("Couldn't open the input: " + (e.message || e.name)); fxs.aux.on = false; saveFx(); render(); }
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: want ? { exact: want } : undefined,
+        echoCancellation: cleanup, noiseSuppression: cleanup, autoGainControl: false, latency: 0 } });
+      if (request !== auxRequest || !fxs.aux.on) { stream.getTracks().forEach(t => t.stop()); return null; }
+      auxStream = stream; auxStream._dev = want; auxStream._cleanup = cleanup;
+    } catch (e) { if (request === auxRequest) { say("Couldn't open the input: " + (e.message || e.name)); fxs.aux.on = false; saveFx(); render(); } }
     return auxStream;
   }
   async function setAuxOn(on) {
     fxs.aux.on = on; saveFx(); render();
-    if (on) await openAux(); else { auxStream?.getTracks().forEach((t) => t.stop()); auxStream = null; }
+    if (on) await openAux(); else { ++auxRequest; auxStream?.getTracks().forEach((t) => t.stop()); auxStream = null; }
     apply(true);
     if (on && auxStream) say(`Aux input on: ${auxSel.selectedOptions[0]?.text}. ${fxs.aux.synthOn ? "The synth plays too." : "The synth is off: only the input plays."}`);
   }
   $("#auxon").addEventListener("click", () => setAuxOn(!fxs.aux.on));
   $("#synthon").addEventListener("click", () => { fxs.aux.synthOn = !fxs.aux.synthOn; saveFx(); render(); apply(); });
-  auxSel.addEventListener("change", async () => { fxs.aux.device = auxSel.selectedOptions[0]?.text || null; saveFx(); if (fxs.aux.on) { await openAux(); apply(true); } });
+  auxSel.addEventListener("change", async () => { fxs.aux.device = auxSel.selectedOptions[0]?.text || null; saveFx(); render(); if (fxs.aux.on) { await openAux(); apply(true); } });
+  $("#auxcleanup").addEventListener("change", async e => {
+    fxs.aux.cleanup = e.target.value; saveFx(); render();
+    if (fxs.aux.on) await openAux();
+    apply(true);
+  });
   $("#auxgain").addEventListener("input", (e) => { fxs.aux.gain = +e.target.value; saveFx(); render(); apply(); });
   navigator.mediaDevices?.addEventListener("devicechange", listInputs);
-  listInputs().then(() => { if (fxs.aux.on) setAuxOn(true); });
+  listInputs();
   setInterval(() => { // the input meter
     const v = fxs.aux.on ? frame.contentWindow?.fwsynthFx?.auxLevel?.() || 0 : 0;
     $("#auxmeter").style.setProperty("--v", Math.min(1, v).toFixed(3));
@@ -338,6 +359,8 @@ export function initSound({ LS, hint, frame, onLearn, source }) {
 
   loadLib();
   return { board, keyDialog, addFile, control, targets, pedalOn, setLevel, snapshot, restore, toggleSlot, setAuxOn, state,
+    inputSettings: () => auxStream?.getAudioTracks()[0]?.getSettings() || {},
+    inputConstraints: () => auxStream?.getAudioTracks()[0]?.getConstraints() || {},
     set onChange(f) { onChange = f; },
     status: () => frame.contentWindow?.fwsynthFx?.status(),
     // a tone the assistant found on TONE3000: into the library (and onto the chain on screen)

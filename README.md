@@ -19,11 +19,17 @@ A desktop synth and live rig, played from **any MIDI controller** (a keyboard, p
 - **Aux input:** a guitar, bass or any instrument on your audio interface goes through its own amp, cab and pedals
   (**AUX IN** in the sound bar). The synth keeps playing through its chain at the same time, or switch **SYNTH** off
   to use SynthForge as a guitar rig. **SYNTH / AUX IN** at the left of the sound bar picks which chain you edit.
-- **Performance presets:** one preset holds everything: the engine, the firmware or DX7 patch, the MIDI channel, both
-  chains (amp, cab, pedals, levels, aux input) and your controls map. DX7 performances include the edited
-  operator parameters, mutes, algorithm, modulation, reverb and voice volume.
-- **Setlists:** put presets in song order. **◀ ▶** (or any switch you bind to Previous / Next preset) walk through the
-  songs.
+- **Microphone voice cleanup:** select a microphone in **Amp & cab → AUX IN** and turn the input on.
+  **Voice cleanup: Auto** recognizes microphone/headset names and enables noise suppression, echo cancellation,
+  rumble/hiss filtering, a gentle noise gate, compression and peak control before the aux pedals. Select **On**
+  for a microphone connected through an audio interface, or **Off** for the original signal. Instrument inputs
+  stay unprocessed in Auto. Cleanup settings are saved with performance presets.
+- **Metronome:** the header has on/off and **30–300 BPM**, with beats per bar and a separate click volume under
+  **▾**. The first beat is accented. It follows **Hear on** and is excluded from **Send to**, including the virtual
+  recording interface. It keeps running through engine and preset changes; Live mode also has a metronome toggle.
+  Tempo, meter and click volume are remembered, while playback starts off when the app opens.
+- **Saved sounds:** the Assistant can save and recall the whole sound, including edited DX7 operators, both
+  effects chains and controller mappings. Previously saved sounds remain available in Live mode.
 - **Live mode:** **LIVE** goes full screen with big song tiles, previous / next, master volume and on/off buttons for
   the amp, cab, aux input and every pedal. Arrow keys, Page Up/Down and Space switch too; Esc leaves.
 - **Works offline:** firmwares are kept as they download, and **Make available offline** fetches the whole catalog
@@ -141,9 +147,11 @@ npm start
 
 **Tests:**
 - `npm test` covers the controls mapping, chords and voice counting.
-- `npm run test:ui` builds DX7 and checks edited-voice recall, stable sliders, controls, shared notes, the small-window
-  layout, setlists, live mode, a fake aux input and offline worker activation. It uses an isolated profile and exits
+- `npm run test:ui` builds DX7 and FX and checks edited-voice recall, stable sliders, controls, shared notes, the small-window
+  layout, saved-sound navigation, live mode, a fake aux input and offline worker activation. It uses an isolated profile and exits
   with a failure status when an assertion fails or a renderer reports an error.
+  It also measures the metronome's monitor and recording signals separately and checks microphone cleanup,
+  its bypass, and voice filtering using rendered audio samples.
 - `npx electron scripts/smoke.cjs [fm1]` drives the app.
 - `scripts/fx-check.cjs <model.nam> <ir.wav>` measures the amp/cab/master chain, and `scripts/pedal-check.cjs` the pedalboard.
 - `scripts/key-check.cjs` checks the TONE3000 key field, and `scripts/t3k-check.cjs` checks its sign-in callback.

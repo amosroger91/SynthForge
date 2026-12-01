@@ -17,7 +17,17 @@
   </nav>
   <span class="spacer"></span>
   <label class="master" title="SynthForge's overall volume, up to 150 %">Master <input type="range" id="master" min="0" max="150" step="1" value="100"><output id="masterval">100%</output></label>
-  <button id="pedalsbtn" class="pedalsbtn" aria-pressed="false" title="open the pedalboard">PEDALS</button>
+  <div class="pop metronome" id="metrocontrols">
+    <button id="metrotoggle" aria-pressed="false" title="Click for speakers/headphones only; never included in Send to">Metronome</button>
+    <label class="tempo"><input id="metrobpm" type="number" min="30" max="300" value="120" aria-label="Metronome tempo in BPM"> BPM</label>
+    <span id="metrobeat" aria-hidden="true">–</span>
+    <button id="metrosettings" aria-label="Metronome settings" aria-expanded="false" aria-controls="metromenu">▾</button>
+    <div id="metromenu" class="popmenu" hidden>
+      <label>Beats per bar <select id="metrobeats"><option>1</option><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option></select></label>
+      <label>Click volume <input id="metrovolume" type="range" min="0" max="100" value="30"><output id="metrovolumeval">30%</output></label>
+      <small>Speakers only · excluded from Send to</small>
+    </div>
+  </div>
   <button id="agentbtn" class="agentbtn" aria-pressed="false" title="ask about anything in SynthForge, or tell it what to do">✦ Assistant</button>
   <button id="panicbtn" title="release every note and sustain pedal">Notes off</button>
   <button id="settingsbtn">Setup</button>
@@ -29,26 +39,6 @@
 <div id="hint" role="status" aria-live="polite"></div>
 <div id="workspace">
 <div id="deck">
-<section class="sec" id="sec-perf" data-sec="perf">
-  <header class="sechead"><button class="secbtn" aria-expanded="true" aria-controls="body-perf"><i class="chev"></i><span class="secico">★</span><span class="sectitle">Performance</span><span class="secsum"></span></button></header>
-  <div class="secbody" id="body-perf"><div class="secinner">
-<!-- performance presets: everything at once (engine, firmware or patch, both chains, pedals, controller map); setlists put them in song order -->
-<div id="perfbar">
-  <select id="perfsel" title="load a performance preset"></select>
-  <button id="perfsave" title="save everything you hear now into this preset">Save</button>
-  <button id="perfnew" title="save everything you hear now as a new preset">Save as…</button>
-  <button id="perfdel" title="delete this preset">Delete</button>
-  <span class="sep"></span>
-  <b class="lbl">Setlist</b>
-  <select id="setsel" title="songs in order: Next / Previous (and a foot controller) walk through them"></select>
-  <button id="setedit" title="make or change a setlist">Edit…</button>
-  <span class="sep"></span>
-  <button id="perfprev" title="previous preset (or song in the setlist)">◀</button>
-  <span id="perfnow">–</span>
-  <button id="perfnext" title="next preset (or song in the setlist)">▶</button>
-  </div>
-  </div></div>
-</section>
 <section class="sec fm1only" id="sec-fw" data-sec="fw">
   <header class="sechead"><button class="secbtn" aria-expanded="true" aria-controls="body-fw"><i class="chev"></i><span class="secico">▣</span><span class="sectitle">Firmware</span><span class="secsum"></span></button></header>
   <div class="secbody" id="body-fw"><div class="secinner">
@@ -103,6 +93,8 @@
     <label title="input level">Gain <input type="range" class="knob" id="auxgain" min="-24" max="24" step="1" value="0"><output>0 dB</output></label>
     <span id="auxmeter" title="input level"><i></i></span>
     <button id="synthon" class="power" aria-pressed="true" title="the synth plays too (off: only the input, through its chain)">SYNTH</button>
+    <label title="Auto cleans inputs identified as microphones. On also works for a microphone connected through an audio interface.">Voice cleanup <select id="auxcleanup"><option value="auto">Auto (microphone)</option><option value="on">On</option><option value="off">Off</option></select></label>
+    <span id="cleanupstatus" role="status">Unprocessed input</span>
   </div>
   <input type="file" id="fxfile" hidden>
 </div>
@@ -225,15 +217,7 @@
   </div>
 </div>
 
-<dialog id="setdlg">
-  <form method="dialog">
-    <h3>Setlist</h3>
-    <div class="setrow"><select id="setpick"></select><input id="setname" placeholder="setlist name" spellcheck="false"><button type="button" id="setnewlist">New</button><button type="button" id="setdellist">Delete</button></div>
-    <ol id="setsongs"></ol>
-    <button type="button" id="setadd">+ Add song</button>
-    <footer><span class="spacer"></span><button value="">Close</button></footer>
-  </form>
-</dialog>
+
 
 <dialog id="settingsdlg" aria-labelledby="settingstitle">
   <div class="dialoghead"><h3 id="settingstitle">Setup</h3><button id="settingsclose">Close</button></div>

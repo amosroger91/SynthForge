@@ -1,4 +1,4 @@
-// The instrument's sections (Performance, Firmware, DX7 voice editor, Amp & cab, Pedalboard,
+// The instrument's sections (Firmware, DX7 voice editor, Amp & cab, Pedalboard,
 // Controls): each folds away under its title bar, which then shows a one-line summary of what's
 // inside. Open or closed is remembered per section. Folding animates the height (grid rows
 // 0fr <-> 1fr) instead of display:none, so what's inside keeps running and keeps its size.
@@ -7,7 +7,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem("fwsynth." + k, JSON.stringify(v)); } catch { /* private window */ } },
 };
 // first run after the sections arrived: keep what the old Effects / Pedals toggles had open
-const DEFAULTS = { perf: true, fw: true, engine: true, amp: LS.get("soundOpen", true), board: LS.get("boardOpen", false), controls: true };
+const DEFAULTS = { fw: true, engine: true, amp: LS.get("soundOpen", true), board: LS.get("boardOpen", false), controls: true };
 
 const all = () => [...document.querySelectorAll(".sec[data-sec]")];
 const byId = (id) => document.querySelector(`.sec[data-sec="${id}"]`);

@@ -32,7 +32,7 @@ app.on("browser-window-created", (_e, win) => win.webContents.once("did-finish-l
       return r;
     })()`);
     const status = () => js(`fwsynth.fx()`);
-    await js(`document.querySelector("#pedalsbtn").click()`);
+    await js(`fwsynth.board().show(true)`);
     console.log("dry:                ", JSON.stringify(await level()));
     await js(`fwsynth.board().add("pre", "drive")`); await sleep(800);
     console.log("overdrive (pre):    ", JSON.stringify(await level()), JSON.stringify((await status()).pedals));

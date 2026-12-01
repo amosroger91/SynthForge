@@ -26,7 +26,19 @@ body > .app-header, #hint, #chords, #kbd { flex: none; }
 .app-header .master { display: flex; align-items: center; gap: 6px; color: var(--text); white-space: nowrap; }
 .app-header .master input { width: 86px; accent-color: var(--accent); padding: 0; }
 .app-header .master output { min-width: 38px; font-variant-numeric: tabular-nums; }
-.app-header .pedalsbtn[aria-pressed="true"] { border-color: var(--on); color: var(--on); }
+.metronome { display: flex; align-items: center; gap: 5px; }
+.metronome .tempo { display: flex; gap: 3px; align-items: center; font-size: 11px; }
+.metronome #metrobpm { width: 4.3em; padding: 4px; }
+#metrotoggle[aria-pressed="true"] { color: #071318; background: var(--learn); border-color: var(--learn); }
+#metrobeat { min-width: 24px; color: var(--learn); font-size: 11px; font-variant-numeric: tabular-nums; text-align: center; }
+#metrobeat.accent { color: var(--accent); }
+#metrosettings { padding: 4px 5px; }
+#metromenu { left: auto; right: 0; gap: 12px; min-width: 290px; }
+#metromenu label { justify-content: space-between; color: var(--text); }
+#metromenu input[type="range"] { width: 100px; padding: 0; }
+#metromenu small { color: var(--dim); }
+#auxbox { flex-wrap: wrap; }
+#cleanupstatus { color: var(--dim); font-size: 11px; }
 #hint { padding: 5px 16px; min-height: 0; }
 #hint:empty { display: none; }
 #chords { max-width: none; min-height: 36px; padding: 5px 16px; border-top: 1px solid var(--line); }
@@ -40,8 +52,7 @@ body > .app-header, #hint, #chords, #kbd { flex: none; }
 .setup label select { margin-left: auto; max-width: 75%; }
 .setup #recinfo, .setup #cableoffer { flex-wrap: wrap; }
 .setup #ctlmenu { position: static; margin-top: 8px; }
-#perfbar #perfnow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
-@media (max-width: 900px) {
+@media (max-width: 1280px) {
   .app-header h1 .wordmark { display: none; }
 }
 
@@ -255,9 +266,6 @@ body.over #hint { color: var(--red); font-weight: 600; }
 #fwbar .hubcredit a:hover { text-decoration: underline; }
 
 /* ---------------------------------------------------------------- pedalboard */
-#fxbar .pedalsbtn { font-weight: 700; letter-spacing: .06em; border-radius: 7px; }
-#fxbar .pedalsbtn.live { color: var(--on); border-color: #3ddc9766; }
-#fxbar .pedalsbtn[aria-pressed="true"] { background: var(--panel2); box-shadow: inset 0 0 0 1px var(--on); }
 #board { border-bottom: 1px solid var(--line); background: repeating-linear-gradient(90deg, #191b20 0 6px, #1c1f25 6px 12px); }
 #board .boardbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 16px 0; color: var(--dim); font-size: 12px; }
 #board .boardbar b { color: var(--text); font-size: 13px; letter-spacing: .04em; }
@@ -355,29 +363,10 @@ body.pblearn .pedal .pk .dial, body.pblearn .pedal .foot { outline: 2px dashed v
 #ctlcount { color: var(--dim); }
 .livebtn { font-weight: 800; letter-spacing: .12em; color: #fff; background: linear-gradient(90deg, #7b5cff, #22c3f0); border: 0; border-radius: 7px; padding: 5px 14px; }
 
-/* ---------------------------------------------------------------- performance presets */
-#perfbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 16px; border-bottom: 1px solid var(--line);
-  background: linear-gradient(90deg, #7b5cff14, #22c3f00d); color: var(--dim); }
-#perfbar b { color: var(--text); letter-spacing: .04em; }
-#perfbar select { min-width: 170px; }
-#perfbar .sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 4px; }
-#perfbar .spacer { flex: 1; }
-#perfnow { color: var(--text); font-weight: 600; min-width: 8ch; }
+/* ---------------------------------------------------------------- two inputs: synth and aux */
 #offlinestat { font-size: 11px; }
 body.offline #offlinebtn::before { content: "● "; color: var(--red); }
-dialog#setdlg, dialog#askdlg { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; width: min(620px, 94vw); }
-dialog#setdlg::backdrop, dialog#askdlg::backdrop { background: #000a; }
-#setdlg h3, #askdlg h3 { margin: 0 0 10px; }
-#askdlg input { width: 100%; padding: 8px 10px; }
-.setrow { display: flex; gap: 6px; }
-.setrow input { flex: 1; }
-#setsongs { display: grid; gap: 6px; padding-left: 26px; max-height: 50vh; overflow: auto; }
-#setsongs li { display: flex; gap: 6px; }
-#setsongs li input { flex: 1; }
-#setdlg footer, #askdlg footer { display: flex; gap: 8px; margin-top: 12px; }
-#setdlg footer .spacer, #askdlg footer .spacer { flex: 1; }
 
-/* ---------------------------------------------------------------- two inputs: synth and aux */
 #chainsel { display: flex; gap: 2px; background: var(--panel2); border: 1px solid var(--line); border-radius: 9px; padding: 2px; }
 #chainsel button { border: 0; background: transparent; border-radius: 7px; padding: 4px 10px; font-weight: 700; letter-spacing: .06em; font-size: 11px; }
 #chainsel button.on { background: var(--learn); color: #071318; }
@@ -508,7 +497,7 @@ body.mode-dx7 #workspace { grid-template-columns: minmax(0, 1fr); }
   background: linear-gradient(180deg, #1e2128, #191b21); box-shadow: 0 6px 18px -8px #000c, inset 0 1px 0 #ffffff0a; }
 .sec::before { content: ""; position: absolute; left: -1px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--sc); opacity: .85; transition: opacity .2s; }
 .sec.closed::before { opacity: .35; }
-#sec-perf { --sc: #9b7bff; } #sec-fw { --sc: var(--accent); } #sec-engine { --sc: var(--accent); }
+#sec-fw { --sc: var(--accent); } #sec-engine { --sc: var(--accent); }
 #sec-amp { --sc: var(--learn); } #sec-board { --sc: var(--on); } #sec-controls { --sc: #ff7ab6; }
 .sechead { display: flex; align-items: center; gap: 8px; }
 .secbtn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: none; border: 0; border-radius: 12px;
@@ -533,9 +522,6 @@ body.mode-dx7 #workspace { grid-template-columns: minmax(0, 1fr); }
 .sec.animate.closed .secinner { transition: visibility 0s .26s; }
 
 /* the bars inside sections: no bars of their own any more */
-#perfbar, #fwbar, #fxbar { border: 0; background: none; padding: 10px 14px 12px; }
-#perfbar { gap: 8px; }
-#perfbar .lbl { color: var(--dim); font-weight: 600; letter-spacing: .04em; margin-left: 2px; }
 #fwbar { gap: 10px 14px; }
 #fwbar .hubcredit { flex-basis: 100%; font-size: 11px; color: var(--dim); }
 #fwbar .hubcredit a { color: var(--learn); text-decoration: none; }
@@ -554,8 +540,6 @@ body.mode-fm1 #sec-engine .secinner { visibility: visible; }
 .app-header { padding: 8px 16px; gap: 10px; background: linear-gradient(180deg, #1a1c22f2, #15171cf2); box-shadow: 0 1px 0 #000, 0 6px 16px -10px #000; position: relative; z-index: 2; }
 .app-header button { border-radius: 8px; padding: 5px 12px; transition: border-color .15s, background .15s; }
 .app-header button:hover { border-color: #4a515e; }
-.app-header .pedalsbtn { font-weight: 700; letter-spacing: .06em; }
-.app-header .pedalsbtn.live { color: var(--on); border-color: #3ddc9766; }
 .app-header .master { padding: 3px 10px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); }
 button:not(.secbtn):not(.foot):not(.x):hover { filter: brightness(1.08); }
 select:hover, input:not([type=range]):hover { border-color: #4a515e; }
