@@ -868,6 +868,8 @@ initAgent({
   sound, perf, frame, run, handle, allNotesOff,
   mode: () => mode,
   setMode: (m) => setMode(m),
+  // how many notes the running firmware plays at once (catalog guess, heard, or the Mono button)
+  voices: () => ({ limit: mode === "fm1" ? limitOf(known) : Infinity, label: mode === "fm1" ? badge(known).text : "POLY · 16", from: mode === "fm1" ? known?.from || null : "dx7" }),
   say: (t) => { hint.textContent = t; },
   menu: () => [...menuEl.querySelectorAll(".mi")].map((mi) => ({ id: mi.dataset.t, label: mi.querySelector(".l")?.textContent || mi.dataset.t,
     type: mi.classList.contains("knob") ? "knob" : "button", binding: mi.querySelector(".b")?.textContent || "", group: mi.closest(".grp")?.querySelector("h4")?.textContent || "" })),

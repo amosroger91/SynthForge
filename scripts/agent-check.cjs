@@ -97,6 +97,44 @@ app.on("browser-window-created", (_e, win) => win.webContents.once("did-finish-l
       assert.equal(await js(`document.querySelectorAll('#keys .down').length`), 0);
       assert.match((await js(`fwsynthAgent.call("play_sequence", { steps: [{ notes: ["H9"] }] })`)).error, /isn't a note/);
     });
+    await check("music_theory: chords, scales, a key's chords, progressions, intervals, naming notes; chord steps play", async () => {
+      assert.deepEqual((await call("music_theory", { op: "chord", chord: "Am7", octave: 3 })).notes, ["A3", "C4", "E4", "G4"]);
+      assert.deepEqual((await call("music_theory", { op: "scale", key: "F", mode: "major" })).notes, ["F", "G", "A", "Bb", "C", "D", "E"]);
+      assert.deepEqual((await call("music_theory", { op: "scale", key: "D", mode: "dorian" })).notes, ["D", "E", "F", "G", "A", "B", "C"]);
+      assert.deepEqual((await call("music_theory", { op: "key_chords", key: "G" })).chords.map((c) => c.triad), ["G", "Am", "Bm", "C", "D", "Em", "F#dim"]);
+      assert.deepEqual((await call("music_theory", { op: "progression", key: "Bb", numerals: "ii7 V7 Imaj7" })).chords.map((c) => c.chord), ["Cm7", "F7", "Bbmaj7"]);
+      assert.deepEqual((await call("music_theory", { op: "progression", key: "A", numerals: "i-bVII-bVI-V" })).chords.map((c) => c.chord), ["Am", "G", "F", "E"]);
+      assert.deepEqual((await call("music_theory", { op: "key_chords", key: "E minor" })).chords.map((c) => c.triad), ["Em", "F#dim", "G", "Am", "Bm", "C", "D"]);
+      assert.deepEqual((await call("music_theory", { op: "key_chords", key: "Em" })).chords.map((c) => c.triad)[0], "Em");
+      assert.match((await call("music_theory", { op: "key_chords", key: "E" })).note, /major/);
+      assert.deepEqual((await call("music_theory", { op: "progression", key: "E minor", numerals: "i-iv-v-i" })).chords.map((c) => c.chord), ["Em", "Am", "Bm", "Em"]);
+      assert.equal((await call("music_theory", { op: "interval", notes: ["C4", "G4"] })).name, "perfect fifth up");
+      assert.equal((await call("music_theory", { op: "name", notes: ["E3", "G3", "C4"] })).chord, "C/E");
+      assert.match((await js(`fwsynthAgent.call("music_theory", { op: "chord", chord: "Cblorp" })`)).error, /Unknown chord type/);
+      assert.match((await call("help", { topic: "theory" })).text, /circle of fifths/i);
+      const p = js(`fwsynthAgent.call("play_sequence", { bpm: 300, steps: [{ chord: "Cmaj7" }, { chord: "Am7" }] })`);
+      await until(`document.querySelectorAll('#keys .down').length === 4`, 3000);
+      assert.equal((await p).result.played_steps, 2);
+    });
+    await check("what_is and describe_ui know the layout and menus, with what's on screen now", async () => {
+      const a = await call("what_is", { thing: "the little screen" });
+      assert.equal(a.matches[0].name, "Firmware screen"); assert.match(a.matches[0].where, /Right side/);
+      const m = await call("what_is", { thing: "where do I set beats per bar?" });
+      assert.match(m.matches[0].where + m.matches[0].name, /Metronome/);
+      const r = await call("what_is", { thing: "Send to" });
+      assert.match(r.matches[0].what, /record/i); assert.match(r.matches[0].where, /Setup/);
+      const k = await call("what_is", { thing: "Knob step" }); assert.equal(k.matches[0].name, "Knob step"); assert.match(k.matches[0].where, /left column.*Firmware section/);
+      const rec = await call("what_is", { thing: "how do I record SynthForge in OBS" }); assert.equal(rec.matches[0].name, "Send to (recording)");
+      const sus = await call("what_is", { thing: "what is the SUS light" }); assert.match(sus.matches[0].what, /sustain/);
+      const fold = await call("what_is", { thing: "Refresh firmware" }); assert.match(fold.matches[0].what, /stuck/);
+      const u = await call("describe_ui", {});
+      assert.ok(u.sections_shown_now.some((s) => s.title === "Amp & cab" && typeof s.open === "boolean"));
+      assert.ok(u.parts.some((p) => p.name === "Master" && /%/.test(p.now)), JSON.stringify(u.parts.find((p) => p.name === "Master")));
+      assert.ok(u.controls_groups.length > 0);
+      const h = await call("describe_ui", { area: "setup" });
+      assert.ok(h.parts.length >= 6 && h.parts.every((p) => /Setup/.test(p.where + p.name)), JSON.stringify(h.parts.map((p) => p.name)));
+      assert.match((await call("help", { topic: "layout" })).text, /Header › Metronome/);
+    });
     await check("controls: list them and press one", async () => {
       const c = await call("list_controls");
       assert.ok(c.some((x) => x.id === "preset:1"));
@@ -135,6 +173,25 @@ app.on("browser-window-created", (_e, win) => win.webContents.once("did-finish-l
       assert.ok(r.running.startsWith(pick.name.split(" ")[0]), JSON.stringify(r) + " vs " + pick.name);
       assert.equal((await call("search_firmwares", { query: "zzqx" })).total, 0);
       assert.match((await js(`fwsynthAgent.call("set_firmware", { firmware: "zzqx" })`)).error, /No firmware like/);
+    });
+    await check("a mono firmware: chords are refused with why and what to do; single notes play; force overrides", async () => {
+      if (await js(`document.querySelector('#monotoggle').getAttribute('aria-pressed')`) !== "true") await js(`document.querySelector('#monotoggle').click()`);
+      assert.equal((await call("get_state")).engine.voices, "MONO");
+      const chordErr = (await js(`fwsynthAgent.call("play_notes", { notes: ["C4", "E4", "G4"], duration_ms: 100 })`)).error;
+      assert.match(chordErr, /one note at a time \(MONO\).*Mono button.*3 notes at once would only sound one.*together: false/);
+      assert.equal(await js(`document.querySelectorAll('#keys .down').length`), 0, "nothing played");
+      assert.match((await js(`fwsynthAgent.call("play_sequence", { steps: [{ chord: "Am" }] })`)).error, /MONO/);
+      assert.match((await js(`fwsynthAgent.call("hold_notes", { notes: ["C4", "G4"] })`)).error, /MONO/);
+      assert.equal((await call("play_notes", { notes: ["C4", "E4"], together: false, duration_ms: 80 })).voices, "MONO");
+      assert.equal((await call("play_sequence", { bpm: 300, steps: [{ notes: ["C4"] }, { notes: ["D4"] }] })).voices, "MONO");
+      assert.deepEqual((await call("play_notes", { notes: ["C4", "G4"], duration_ms: 80, force: true })).played, [60, 67]);
+      // the same refusal reaches an MCP client as an error result
+      const port = await js(`location.port`), tok = JSON.parse(fs.readFileSync(path.join(app.getPath("userData"), "agent-token.json"), "utf8")).token;
+      const r = await (await fetch(`http://127.0.0.1:${port}/agent/call`, { method: "POST", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "play_notes", args: { notes: ["C4", "E4"] } }) })).json();
+      assert.match(r.error, /MONO/);
+      await js(`document.querySelector('#monotoggle').click()`);
+      assert.notEqual((await call("get_state")).engine.voices, "MONO");
     });
     await check("the MCP bridge: an MCP client lists and calls the tools", async () => {
       const mcp = spawn(process.execPath, [path.join(__dirname, "..", "mcp", "synthforge-mcp.cjs")],

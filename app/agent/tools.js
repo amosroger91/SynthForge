@@ -3,7 +3,9 @@
 // Each tool: { name, description, parameters (JSON Schema), run(args) -> result (JSON) }.
 import { PEDALS, PEDAL_ORDER, defaults } from "../pedals.js";
 import { ART } from "../pedal-art.js";
-import { setOpen } from "../sections.js";
+import { setOpen, isOpen } from "../sections.js";
+import * as theory from "./theory.js";
+import { GUIDE, findInGuide, whereOf } from "./guide.js";
 
 const $ = (s) => document.querySelector(s);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -26,6 +28,8 @@ const HELP = {
   amp: () => "The amp is a NAM model (a neural capture of a real amp/pedal). Turn it on with set_amp, pick a model from list_tones. drive_db (-24..24) sets how hard the signal hits it: more drive = more distortion on high-gain captures. The cab is an IR (speaker cabinet or room). When the user describes an amp, pedal capture or cab (\"a Fender Twin\", \"a cranked Marshall\", \"a 4x12 Mesa cab\"), don't settle for whatever is in the library: search TONE3000 with search_tone3000 (kind amp / full_rig / pedal / cab; query = make, model and character, e.g. \"Marshall JCM800\") and load the best match with load_tone3000, which downloads it into the library and switches it on. Prefer captures whose title or makes match, with many downloads. Use a library tone only when it already matches what they asked for. Users can also load files with File… or pick a tone themselves with Browse.",
   dx7: () => "DX7: 6 operators (sine oscillators) combined by one of 32 algorithms. Carriers make sound, modulators change carriers' timbre. Per operator: volume/level 0-99 (output level), freqCoarse 0-31 (ratio; 0 = 0.5), freqFine 0-99, detune -7..7, rates[4] and levels[4] (the envelope: R1-R4 speeds 0-99, L1-L4 levels 0-99; L4 is the release level), velocitySens 0-7, pan -50..50, enabled. Voice: algorithm 1-32, feedback 0-7 (operator self-modulation: grit), lfoSpeed, lfoDelay, lfoPitchModDepth, lfoAmpModDepth (0-99), lfoWaveform 0-5, reverb 0-100, volume 0-100. Brighter = raise modulator levels; softer attack = lower R1 on carriers; longer release = lower R4.",
   firmware: () => "Community firmwares run the FM-1 hardware's firmware in an emulator. Each firmware is a different instrument with its own controls shown on its screen. When the user describes an instrument or a sound a firmware could give (\"a granular pad\", \"a drum machine\", \"acid bass\"), search_firmwares finds the best matches and set_firmware loads one; use list_controls for its buttons (btn:...) and encoders (enc:...), use_control to press or turn them. Panel keys / Mono / knob step are in the Firmware section. Refresh (refresh_engine) restarts a stuck firmware.",
+  theory: () => theory.PRIMER + "\nCommon progressions: " + theory.PROGRESSIONS.map(([n, p]) => `${n}: ${p}`).join("; ") + ". The music_theory tool works any of these out exactly (chord notes, scales, a key's chords, a progression in any key, intervals, naming notes).",
+  layout: () => GUIDE.map(([, path, name, what]) => `${[...path, name].join(" › ")}: ${what}`).join("\n"),
   presets: () => "Presets (saved sounds) capture everything you hear. save_preset stores the current sound under a name; load_preset recalls one; list_presets shows them. Live mode steps through them on stage.",
   controls: () => "Controls lists every MIDI-bindable target. Ids: btn:N (firmware button), enc:N (firmware encoder), pot, step:N:±1, p:<param> (DX7 parameter), sel:N / mute:N (DX7 operator), preset:±1, bank:±1, panic, revert, g:master g:drive g:mix g:amp g:cab g:aux g:live g:perf:±1, pb:<pedalId>:<param|on>. Knobs take 0-127.",
 };
@@ -67,9 +71,34 @@ export function makeTools(api) {
         : "TONE3000 sign-in: " + s.error);
       r = await f(n);
     }
-    if (r.error === "nokey") fail("TONE3000 isn't set up in this app yet: the user adds their TONE3000 key (the publishable key from tone3000.com/api) with the TONE3000 key button in Amp & cab.");
+    if (r.error === "nokey") fail("TONE3000 isn't set up in this app yet: the user adds their TONE3000 key (the publishable key from tone3000.com/api) in Setup › 🔑 TONE3000 key.");
     if (!r.ok) fail(r.error === "signin" ? "TONE3000 didn't accept the sign-in: ask the user to try again." : r.error);
     return r;
+  }
+  // what an element shows now (its value, on/off, hidden), for what_is / describe_ui
+  function stateOf(sel) {
+    const e = sel && document.querySelector(sel); if (!e) return undefined;
+    if (!e.offsetParent && !(e instanceof HTMLDialogElement) && e.id !== "live") return "not shown now" + (e.closest(".fm1only") ? " (Community mode only)" : e.closest(".dx7only") ? " (DX7 mode only)" : "");
+    if (e instanceof HTMLDialogElement) return e.open ? "open" : "closed";
+    if (e.matches("select")) return e.selectedOptions[0]?.text;
+    if (e.matches("input[type=checkbox]")) return e.checked ? "on" : "off";
+    if (e.matches("input")) return e.value + (e.nextElementSibling?.matches("output") ? " (" + e.nextElementSibling.value + ")" : "");
+    if (e.hasAttribute("aria-pressed")) return e.getAttribute("aria-pressed") === "true" ? "on" : "off";
+    if (e.matches(".sec")) return isOpen(e.dataset.sec) ? "open" : "folded";
+    const p = e.querySelector("[aria-pressed]"); if (p) return (p.textContent.trim() + " " + (p.getAttribute("aria-pressed") === "true" ? "on" : "off"));
+    return undefined;
+  }
+  function onPage(q) {
+    const want = lc(q).split(/[^a-z0-9#+]+/).filter((w) => w.length > 1); if (!want.length) return [];
+    const docs = [document, api.frame.contentDocument].filter(Boolean), out = [];
+    for (const d of docs) for (const e of d.querySelectorAll("button, select, input, label, [title], h2, h4, .sectitle, .pedal .name, canvas")) {
+      const label = (e.getAttribute("aria-label") || e.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60), tip = e.getAttribute("title") || "";
+      const hay = lc(label + " " + tip); const n = want.filter((w) => hay.includes(w)).length;
+      if (n && n >= Math.ceil(want.length / 2) && (label || tip)) out.push({ n, label: label || tip, tip: tip || undefined,
+        where: d === document ? (e.closest(".sec")?.querySelector(".sectitle")?.textContent || (e.closest("dialog") ? "Setup dialog" : e.closest("header.app-header") ? "Header" : e.closest("#kbd") ? "Keyboard" : e.closest("#side") ? "Right side" : "window")) : "DX7 voice editor",
+        shown: !!e.offsetParent });
+    }
+    return out.sort((a, b) => b.n - a.n || b.shown - a.shown).filter((x, i, a) => a.findIndex((y) => y.label === x.label) === i).map(({ n, ...x }) => x);
   }
   const toneName = (kind, id) => lib()[kind].find((t) => t.id === id)?.name || null;
   async function edit(chain, f) {
@@ -101,6 +130,19 @@ export function makeTools(api) {
   };
   const NOTE = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
   const held = new Set(); // keys held down by hold_notes
+  // how many notes the engine plays at once: a mono firmware sent a chord sounds one note, and
+  // neither the user nor an MCP client would know, so that's an error unless forced
+  const voicesNow = () => api.voices?.() || { limit: Infinity, label: "unknown", from: null };
+  function checkVoices(n, force) {
+    const v = voicesNow();
+    if (n > v.limit && !force) {
+      const why = v.from === "you" ? " (the user marked it mono with the Mono button)" : v.from === "measured" ? " (SynthForge heard it play)" : v.from === "catalog" ? " (its description says so)" : "";
+      fail(`${$("#fwname").textContent} plays ${v.limit === 1 ? "one note at a time (MONO)" : "up to " + v.limit + " notes at once"}${why}, so ${n} notes at once would only sound ${v.limit === 1 ? "one" : v.limit}. `
+        + "Play them one after another instead (play_notes with together: false, or a melody or arpeggio in play_sequence), load a polyphonic firmware (search_firmwares) or use the DX7. To play them anyway, pass force: true.");
+    }
+    return n > 1 && v.label === "VOICES ?" ? { voices: "unknown: SynthForge hasn't heard this firmware play several notes yet. If only one note sounds, it's mono (the Mono button marks it)." } : { voices: v.label };
+  }
+  const forceProp = { type: "boolean", description: "play even if the firmware can't sound that many notes at once" };
   // the Community firmware catalog (names, authors, what each one is), and finding one by words
   let fwCat = null;
   const catalog = async () => (fwCat ||= fetch("fm1/firmwares.json").then((r) => r.json()).then((j) => j.firmwares || []).catch(() => { fwCat = null; fail("The firmware catalog couldn't be read."); }));
@@ -133,15 +175,57 @@ export function makeTools(api) {
       parameters: S({}),
       run: () => {
         const s = sound.snapshot(), cur = perf.list().find((p) => p.id === perf.current());
-        const engine = api.mode() === "fm1" ? { mode: "fm1", firmware: $("#fwname").textContent, author: $("#fwby").textContent.replace(/^by /, ""), about: $("#fwabout").textContent }
-          : { mode: "dx7", ...(api.frame.contentWindow?.fwsynthDx7?.snapshot() ? (({ operators, ...v }) => v)(voiceOut(api.frame.contentWindow.fwsynthDx7.snapshot())) : {}) };
+        const engine = api.mode() === "fm1" ? { mode: "fm1", firmware: $("#fwname").textContent, author: $("#fwby").textContent.replace(/^by /, ""), about: $("#fwabout").textContent, voices: voicesNow().label }
+          : { mode: "dx7", voices: "POLY · 16", ...(api.frame.contentWindow?.fwsynthDx7?.snapshot() ? (({ operators, ...v }) => v)(voiceOut(api.frame.contentWindow.fwsynthDx7.snapshot())) : {}) };
         return { engine, master_percent: s.master, editing_chain: s.edit, synth_plays: s.aux.synthOn,
           aux_input: { on: s.aux.on, device: s.aux.device || $("#auxdev").selectedOptions[0]?.text || null, gain_db: s.aux.gain },
           chains: { synth: chainOut(s.chains.synth), aux: chainOut(s.chains.aux) }, preset: cur?.name || null };
       } },
-    { name: "help", description: "Explains a part of SynthForge in detail: what it is, what its settings do. Topics: overview, pedals, amp, dx7, firmware, presets, controls.",
-      parameters: S({ topic: { type: "string", enum: ["overview", "pedals", "amp", "dx7", "firmware", "presets", "controls"] } }, ["topic"]),
+    { name: "help", description: "Explains a part of SynthForge in detail: what it is, what its settings do. Topics: overview, layout (every part of the window and its menus), pedals, amp, dx7, firmware, presets, controls, theory (a music theory primer and common progressions). For one control or area, what_is is quicker.",
+      parameters: S({ topic: { type: "string", enum: ["overview", "layout", "pedals", "amp", "dx7", "firmware", "presets", "controls", "theory"] } }, ["topic"]),
       run: ({ topic }) => ({ topic, text: topic === "overview" ? OVERVIEW : (HELP[topic] || (() => OVERVIEW))() }) },
+    { name: "what_is", description: "Answers \"what is this / what does it do / where is it\" about any part of SynthForge's window: a button, knob, menu, section, dialog or word on screen (\"the little screen\", \"Send to\", \"the SUS light\", \"Knob step\"). Returns where it is in the layout, what it does and its current state.",
+      parameters: S({ thing: { type: "string", description: "the thing the user asks about, in their words" } }, ["thing"]),
+      run: ({ thing }) => {
+        const hits = findInGuide(thing).map((h) => ({ name: h.name, where: h.where, what: h.what, now: stateOf(h.sel) }));
+        // and anything on the page with that label or tooltip (also new or dynamic controls: pedals, the Controls menu)
+        const seen = new Set(hits.map((h) => lc(h.name)));
+        const live = onPage(thing).filter((x) => !seen.has(lc(x.label))).slice(0, 4);
+        if (!hits.length && !live.length) return { found: false, note: "Nothing by that name: describe_ui shows the whole layout." };
+        return { found: true, matches: hits, on_screen: live.length ? live : undefined };
+      } },
+    { name: "describe_ui", description: "The layout of SynthForge's window as the user sees it now: the header, each section (open or folded, its summary), the right side, the keyboard, the dialogs and menus, with what each part is for. area narrows it (header, firmware, dx7, amp, board, controls, keyboard, setup, live, assistant).",
+      parameters: S({ area: { type: "string" } }),
+      run: ({ area }) => {
+        const a = lc(area);
+        const pick = GUIDE.filter(([id, path, name, , aliases]) => !a || [id, name, ...path, ...aliases].some((x) => lc(x).includes(a)));
+        const sections = [...document.querySelectorAll("#deck .sec")].filter((x) => x.offsetParent).map((x) => ({ id: x.dataset.sec, title: x.querySelector(".sectitle")?.textContent,
+          open: isOpen(x.dataset.sec), summary: x.querySelector(".secsum")?.textContent || undefined }));
+        return { mode: api.mode() === "fm1" ? "Community (firmware)" : "DX7", assistant_open: !$("#agent").hidden,
+          sections_shown_now: sections, setup_open: !!$("#settingsdlg")?.open, live_mode: !$("#live")?.hidden,
+          controls_groups: a && !"controls".includes(a) ? undefined : [...new Set((api.menu?.() || []).map((m) => m.group))],
+          parts: (pick.length ? pick : GUIDE).map(([, path, name, what, , sel]) => ({ where: whereOf(path), name, what, now: stateOf(sel) })) };
+      } },
+    { name: "music_theory", description: "Exact music theory answers: chord (notes of a chord symbol like Am7, F#m7b5, Bbmaj7/D), scale (a key's notes, any mode), key_chords (the triads and sevenths of a key with roman numerals), progression (roman numerals like \"I-V-vi-IV\" or \"ii7 V7 Imaj7\" in a key, as chords and notes), progressions (common progressions by style), interval (between two notes), name (the chord some notes make), transpose. Use it instead of working notes out yourself; play_sequence can play the result.",
+      parameters: S({ op: { type: "string", enum: ["chord", "scale", "key_chords", "progression", "progressions", "interval", "name", "transpose"] },
+        chord: { type: "string", description: "for chord: a symbol, e.g. Am7" }, key: { type: "string", description: "the key for scale, key_chords, progression: a tonic and optionally its mode (\"C\", \"E minor\", \"Em\", \"F# dorian\")" },
+        mode: { type: "string", description: "major, minor, dorian, phrygian, lydian, mixolydian, locrian, harmonic minor, melodic minor, major/minor pentatonic, blues, whole tone..." },
+        numerals: { type: "string", description: "for progression, e.g. \"I-V-vi-IV\"" }, notes: { type: "array", items: { type: "string" }, description: "for interval (2 notes), name, transpose" },
+        semitones: { type: "integer", description: "for transpose" }, octave: { type: "integer", description: "the octave chords are voiced from (default 4 for chord, 3 for progression)" } }, ["op"]),
+      run: ({ op, chord, key, mode, numerals, notes = [], semitones = 0, octave }) => {
+        try {
+          if (op === "chord") return theory.chord(chord || key, octave ?? 4);
+          const k = theory.parseKey(key, mode), named = `${k.tonic} ${k.mode}`;
+          if (op === "scale") return theory.scale(k.tonic, k.mode);
+          if (op === "key_chords") return { key: named, chords: theory.keyChords(k.tonic, k.mode), note: !mode && !/[a-z]{2}|m$/i.test(String(key).trim().slice(1)) ? "major: no mode was given (pass mode \"minor\" or key \"E minor\" for a minor key)" : undefined };
+          if (op === "progression") return { key: named, chords: theory.progression(numerals || (/minor|aeolian|dorian|phrygian/.test(k.mode) ? "i-iv-v-i" : "I-V-vi-IV"), k.tonic, octave ?? 3) };
+          if (op === "progressions") return theory.PROGRESSIONS.map(([style, p]) => ({ style, numerals: p }));
+          if (op === "interval") return theory.interval(notes[0], notes[1]);
+          if (op === "name") return theory.name(notes);
+          if (op === "transpose") return { notes: theory.transpose(notes, semitones) };
+        } catch (e) { fail(e.message); }
+        fail("op is one of chord, scale, key_chords, progression, progressions, interval, name, transpose");
+      } },
     { name: "list_pedal_types", description: "Every pedal type that can go on the board, with its knobs (param name, label, range, unit, default).",
       parameters: S({}),
       run: () => PEDAL_ORDER.map((t) => ({ type: t, name: PEDALS[t].name, model: ART[t]?.model, tagline: ART[t]?.tag,
@@ -292,7 +376,8 @@ export function makeTools(api) {
         const f = (await catalog()).find((x) => x.id === o.value);
         if (f?.byo) fail(`${f.name} needs the user's own copy of the file (SynthForge can't download it): ${f.about.slice(0, 200)}`);
         if ($("#fw").value !== o.value) { $("#fw").value = o.value; $("#fw").dispatchEvent(new Event("change")); await sleep(300); await until(() => $("#lcdnote").textContent === "", 25000); }
-        return { running: $("#fwname").textContent, author: $("#fwby").textContent, about: $("#fwabout").textContent };
+        await sleep(150);
+        return { running: $("#fwname").textContent, author: $("#fwby").textContent, voices: voicesNow().label, about: $("#fwabout").textContent };
       } },
     { name: "list_dx7_patches", description: "The DX7's banks and the 32 patches in each (DX7 mode).",
       parameters: S({ bank: { type: "string", description: "a bank name or number; default: all" } }),
@@ -346,45 +431,49 @@ export function makeTools(api) {
       } },
     { name: "play_notes", description: "Plays notes on the synth so you (and the user) can hear a sound: a chord, or a sequence. Notes as names (C4, F#3, Bb2) or MIDI numbers.",
       parameters: S({ notes: { type: "array", items: { type: "string" }, description: "note names (C4, F#3, Bb2) or MIDI numbers as text (\"60\")" }, together: { type: "boolean", description: "true: a chord (default); false: one after another" },
-        duration_ms: { type: "integer", description: "how long each note (or the chord) holds, default 700" }, velocity: { type: "integer", description: "1-127, default 96" } }, ["notes"]),
-      run: async ({ notes, together = true, duration_ms = 700, velocity = 96 }) => {
+        duration_ms: { type: "integer", description: "how long each note (or the chord) holds, default 700" }, velocity: { type: "integer", description: "1-127, default 96" }, force: forceProp }, ["notes"]),
+      run: async ({ notes, together = true, duration_ms = 700, velocity = 96, force }) => {
         const ns = notes.slice(0, 16).map(midi), dur = Math.min(8000, Math.max(50, duration_ms)), vel = Math.min(127, Math.max(1, velocity));
+        const vinfo = checkVoices(together ? ns.length : 1, force);
         const on = (n) => api.handle([0x90, n, vel], "Assistant"), off = (n) => api.handle([0x80, n, 0], "Assistant");
         if (together) { ns.forEach(on); await sleep(dur); ns.forEach(off); }
         else for (const n of ns) { on(n); await sleep(dur); off(n); await sleep(40); }
-        return { played: ns };
+        return { played: ns, ...vinfo };
       } },
     { name: "play_sequence", description: "Plays a melody, riff or chord progression in time on the synth's keyboard: each step is a note, a chord or a rest lasting some beats. A chord step lists all its notes (Am = A3 C4 E4, F = F3 A3 C4, C = C4 E4 G4, G = G3 B3 D4). Up to 64 steps and 60 seconds.",
       parameters: S({ steps: { type: "array", description: "in order, e.g. [{\"notes\":[\"C4\",\"E4\",\"G4\"],\"beats\":2},{\"notes\":[\"rest\"],\"beats\":1},{\"notes\":[\"D4\"],\"beats\":0.5}]",
-          items: { type: "object", properties: { notes: { type: "array", items: { type: "string" }, description: "note names or MIDI numbers as text; [\"rest\"] for silence" },
-            beats: { type: "number", description: "length in beats, default 1" }, velocity: { type: "integer", description: "1-127" } }, required: ["notes"] } },
+          items: { type: "object", properties: { notes: { type: "array", items: { type: "string" }, description: "note names or MIDI numbers as text; [\"rest\"] for silence" }, chord: { type: "string", description: "instead of notes: a chord symbol (Am7, Fmaj7, G/B), voiced from octave 3" },
+            beats: { type: "number", description: "length in beats, default 1" }, velocity: { type: "integer", description: "1-127" } } } },
         bpm: { type: "number", description: "tempo, default 120" }, velocity: { type: "integer", description: "1-127, default 96" },
-        gate: { type: "number", description: "how much of each step the notes sound, 0.1..1 (1 = legato), default 0.9" } }, ["steps"]),
-      run: async ({ steps, bpm = 120, velocity = 96, gate = 0.9 }) => {
+        gate: { type: "number", description: "how much of each step the notes sound, 0.1..1 (1 = legato), default 0.9" }, force: forceProp }, ["steps"]),
+      run: async ({ steps, bpm = 120, velocity = 96, gate = 0.9, force }) => {
         if (typeof steps === "string") { try { steps = JSON.parse(steps); } catch { fail("steps must be a list like [{\"notes\":[\"C4\"],\"beats\":1}]"); } }
         if (!Array.isArray(steps) || !steps.length) fail("steps is a list of {notes, beats}");
         const beat = 60000 / Math.min(300, Math.max(20, +bpm || 120)), g = Math.min(1, Math.max(0.1, +gate || 0.9));
         const plan = steps.slice(0, 64).map((s) => {
+          if (s?.chord) { let c; try { c = theory.chord(s.chord, 3); } catch (e) { fail(e.message); } return { notes: c.midi, ms: Math.max(30, (+s.beats || 1) * beat), vel: Math.min(127, Math.max(1, s.velocity ?? velocity)) }; }
           const list = (Array.isArray(s?.notes) ? s.notes : typeof s === "string" ? s.split(/[\s+,]+/) : [s?.notes]).filter((n) => n != null && n !== "");
           const rest = !list.length || list.every((n) => /^(rest|r|-)$/i.test(String(n)));
           return { notes: rest ? [] : list.slice(0, 10).map(midi), ms: Math.max(30, (+s?.beats || 1) * beat), vel: Math.min(127, Math.max(1, s?.velocity ?? velocity)) };
         });
         if (plan.reduce((t, s) => t + s.ms, 0) > 60000) fail("That's longer than 60 seconds: use fewer steps or a faster bpm.");
+        const vinfo = checkVoices(Math.max(...plan.map((s) => s.notes.length)), force);
         for (const s of plan) {
           s.notes.forEach((n) => api.handle([0x90, n, s.vel], "Assistant"));
           await sleep(s.ms * (s.notes.length ? g : 1));
           s.notes.forEach((n) => api.handle([0x80, n, 0], "Assistant"));
           if (s.notes.length && g < 1) await sleep(s.ms * (1 - g));
         }
-        return { played_steps: plan.length, seconds: +(plan.reduce((t, s) => t + s.ms, 0) / 1000).toFixed(2) };
+        return { ...vinfo, played_steps: plan.length, seconds: +(plan.reduce((t, s) => t + s.ms, 0) / 1000).toFixed(2) };
       } },
     { name: "hold_notes", description: "Presses keys and keeps them down (a drone, a pad, a held chord) until release_notes; sustain: true also presses the sustain pedal.",
-      parameters: S({ notes: { type: "array", items: { type: "string" } }, velocity: { type: "integer", description: "1-127, default 96" }, sustain: { type: "boolean" } }),
-      run: ({ notes = [], velocity = 96, sustain }) => {
+      parameters: S({ notes: { type: "array", items: { type: "string" } }, velocity: { type: "integer", description: "1-127, default 96" }, sustain: { type: "boolean" }, force: forceProp }),
+      run: ({ notes = [], velocity = 96, sustain, force }) => {
         const ns = notes.slice(0, 16).map(midi), vel = Math.min(127, Math.max(1, velocity));
+        const vinfo = checkVoices(new Set([...held, ...ns]).size, force);
         ns.forEach((n) => { api.handle([0x90, n, vel], "Assistant"); held.add(n); });
         if (sustain != null) api.handle([0xB0, 64, sustain ? 127 : 0], "Assistant");
-        return { holding: [...held], sustain: sustain ?? undefined };
+        return { holding: [...held], sustain: sustain ?? undefined, ...vinfo };
       } },
     { name: "release_notes", description: "Lets go of keys held with hold_notes: the ones named, or all of them (and the sustain pedal) when none are named.",
       parameters: S({ notes: { type: "array", items: { type: "string" } } }),

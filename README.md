@@ -46,6 +46,40 @@ SynthForge shows **Install recording device** in **Setup**.
   `http://127.0.0.1:47831/tone3000/callback`.
 - **Never the secret key:** the secret key (`t3k_cs_…`) must never go into the app, and SynthForge refuses it.
 
+## Assistant
+
+**✦ Assistant** in the header opens a chat beside the instrument. Ask what anything is, or tell it what to do:
+
+- **"What is the little screen on the right?"** It knows the whole window: every section, button, knob, menu and
+  dialog. It says where each one is (for example **Setup › Send to**), what it does and what it's set to now.
+- **"Give me a cranked JCM800 through a Mesa 4x12."** It searches TONE3000 for the amp and cab, downloads the best
+  matches and switches them on. Found tones show as cards with their picture, creator and format.
+- **"Load a granular firmware for ambient pads."** It finds firmwares by description among hundreds in the catalog.
+- **"Add a big hall reverb after the cab and take the drive down."** Pedals, amp, cab, master, aux input, DX7
+  patches and every operator setting, controls, saved sounds and Refresh are all within reach.
+- **"What chords are in E minor? Play me i–iv–v–i."** It has exact music theory: chord notes, scales and modes, the
+  chords of a key, roman-numeral progressions in any key, intervals, and naming the notes you hold. It plays notes,
+  melodies, riffs and chord progressions in time, or holds keys down, on the on-screen keyboard.
+- **Mono firmwares:** if a firmware plays one note at a time, the assistant is told before it sends a chord. It
+  then plays the notes one after another, or suggests a polyphonic firmware or the DX7.
+
+**Which model drives it:** the model button at the top of the panel picks one:
+- **Ollama, on this computer:** free and private. If Ollama is installed, SynthForge lists your tool-capable models
+  and recommends a Qwen model for your graphics card, from `qwen3.5:0.8b` up to `qwen3.8:27b`. It downloads that
+  model with one click. SynthForge never installs Ollama itself: get it from <https://ollama.com/download>.
+- **Claude, ChatGPT or Gemini:** paste an API key. Keys stay in the app's main process, encrypted with the system
+  keychain, and never reach the page.
+- **Any OpenAI-compatible server:** LM Studio, llama.cpp, vLLM and the like. Give its base URL.
+
+**From other apps (MCP):** Claude Desktop, Claude Code or any MCP client can drive SynthForge with the same tools
+while the app is running. In the model settings, open **Use from Claude Desktop, Claude Code or any MCP client**. Then
+either **Copy MCP config (JSON)** into the client's MCP settings, or run the copied **Claude Code command**. The
+server is `mcp/synthforge-mcp.cjs`. It reaches the running app over a local connection that needs a per-install
+token, and web pages can't use it. Each call an MCP client makes shows in the chat as a dashed chip.
+
+`npx electron scripts/agent-check.cjs [ollama-model]` tests every tool, the MCP bridge and the panel. Given an
+Ollama model name, it also runs a real chat turn with that model.
+
 ## Controllers and controls
 
 SynthForge listens to every MIDI controller you plug in. **Controllers** in **Setup** lists them; untick one to
