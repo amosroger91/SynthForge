@@ -241,27 +241,7 @@ $("#file").addEventListener("change", (e) => loadFiles(e.target.files));
 addEventListener("dragover", (e) => e.preventDefault());
 addEventListener("drop", (e) => { e.preventDefault(); loadFiles(e.dataTransfer.files); });
 
-// computer keyboard: A W S E D F T G Y H U J K = C4..C5, Z X octave
-const KEYS = "awsedftgyhujk";
-let octave = 0;
-const held = new Map();
-addEventListener("keydown", (e) => {
-  if (e.repeat || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
-  if (e.key === "z") octave = Math.max(-3, octave - 1);
-  if (e.key === "x") octave = Math.min(3, octave + 1);
-  const i = KEYS.indexOf(e.key.toLowerCase());
-  if (i < 0) return;
-  resume();
-  const n = 60 + i + 12 * octave;
-  held.set(e.code, n);
-  synth.processMidiEvent({ data: [0x90, n, 100] });
-});
-addEventListener("keyup", (e) => {
-  const n = held.get(e.code);
-  if (n === undefined) return;
-  held.delete(e.code);
-  synth.processMidiEvent({ data: [0x80, n, 0] });
-});
+// (the computer keyboard plays through the shell, inputs.js, like any controller)
 
 // ---------------------------------------------------------------- start
 mix();

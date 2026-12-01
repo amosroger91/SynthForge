@@ -134,6 +134,11 @@ body.arming .pedal .pk .dial, body.arming .pedal .foot { outline: 2px dashed var
 .wheel.lit i { background: linear-gradient(180deg, #ffd08a, var(--accent)); }
 #sustain { writing-mode: vertical-rl; font-size: 9px; letter-spacing: .1em; color: var(--dim); border: 1px solid var(--line); border-radius: 5px; padding: 4px 1px; text-align: center; }
 #sustain.lit { color: #111; background: var(--accent); }
+.qwertybtn { writing-mode: vertical-rl; font-size: 10px; letter-spacing: .06em; color: var(--dim); background: none; border: 1px solid var(--line); border-radius: 5px; padding: 4px 1px; min-width: 0; cursor: pointer; }
+.qwertybtn.lit { color: var(--learn); border-color: var(--learn); }
+#keys [data-qwerty]::after { content: attr(data-qwerty); position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font: 600 10px/1 system-ui, sans-serif; color: #2a7fa0; pointer-events: none; }
+#keys .bk[data-qwerty]::after { bottom: 6px; color: #7fd3ef; }
+#keys .wk { position: relative; }
 .keys { flex: 1; position: relative; height: clamp(70px, 11vh, 110px); display: flex; touch-action: none; user-select: none; }
 .wk { cursor: pointer; }
 .bk { cursor: pointer; }
@@ -634,3 +639,21 @@ body.agent-open.mode-dx7 #workspace { grid-template-columns: minmax(0, 1fr) clam
 @media (max-width: 1000px) {
   body.agent-open #workspace, body.agent-open.mode-dx7 #workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) minmax(260px, 45%); }
 }
+
+/* ---------------------------------------------------------------- phone over Wi-Fi */
+.phoneico { width: 1.05em; height: 1.05em; vertical-align: -0.17em; margin-right: 4px; }
+.phonebtn.on { border-color: var(--on); color: var(--on); }
+.phonedlg { width: min(720px, 94vw); }
+.phoneon { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.phonebody { display: flex; gap: 20px; align-items: flex-start; margin-top: 12px; }
+.phonebody[hidden] { display: none; }
+.phoneqr { flex: none; width: 220px; height: 220px; background: #fff; border-radius: 8px; padding: 6px; display: grid; place-items: center; }
+.phoneqr svg { width: 100%; height: 100%; display: block; }
+.phoneqr p { color: #333; text-align: center; padding: 8px; }
+.phoneinfo { flex: 1; min-width: 0; }
+.phoneinfo ol { margin: 0 0 10px; padding-left: 20px; line-height: 1.5; }
+.phonelink { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+.phonelink code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; background: var(--panel2); padding: 6px 8px; border-radius: 6px; }
+#phonelist { margin: 6px 0; }
+.phonedlg .dim { color: var(--dim); font-size: 12.5px; }
+@media (max-width: 640px) { .phonebody { flex-direction: column; align-items: center; } }

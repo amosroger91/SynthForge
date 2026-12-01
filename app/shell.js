@@ -17,6 +17,7 @@ import { initMetronome } from "./metronome.js";
 import { HeldNotes } from "./notes.js";
 import { initSections, summary, isOpen } from "./sections.js";
 import { initAgent } from "./agent/chat.js";
+import { initInputs } from "./inputs.js";
 import { guessFromAbout, countSounding, learn as learnVoices, badge, limitOf, markMono } from "./voices.js";
 
 const $ = (s) => document.querySelector(s);
@@ -209,7 +210,7 @@ function connect() {
   for (const i of ins) i.onmidimessage = offIns.has(i.name) ? null : (e) => handle(Array.from(e.data), i.name, i.id);
   const enabled = new Set(ins.filter((i) => !offIns.has(i.name)).map((i) => i.id));
   for (const source of new Set([...noteTracker.owners.values()].map((o) => o.source))) {
-    if (source !== "screen" && !enabled.has(source)) releaseSource(source);
+    if (source !== "screen" && source !== "qwerty" && !String(source).startsWith("phone:") && !enabled.has(source)) releaseSource(source);
   }
   const on = ins.filter((i) => !offIns.has(i.name));
   $("#ctlcount").textContent = on.length ? `(${on.length})` : "(none)";
@@ -540,6 +541,8 @@ $("#keys").addEventListener("pointerover", (e) => { if (mouseNote == null || !e.
 addEventListener("pointerup", () => mousePlay(null));
 addEventListener("pointercancel", () => mousePlay(null));
 addEventListener("blur", () => mousePlay(null));
+// the computer keyboard and phones over Wi-Fi: controllers for when there's no MIDI one (inputs.js)
+const inputs = initInputs({ handle, releaseSource, frame, hint, LS });
 function noteShown(n, on) {
   // Ownership is updated by HeldNotes; only paint the aggregate here.
   if (on && (n < base || n >= base + NKEYS)) {
@@ -871,7 +874,7 @@ perf = initPerf({ LS, say: (t) => { hint.textContent = t; }, capture, restore, t
 initOffline({ say: (t) => { hint.textContent = t; } });
 // the assistant: the app's tools for any model (in the panel) and for MCP clients
 initAgent({
-  sound, perf, frame, run, handle, allNotesOff,
+  sound, perf, frame, run, handle, allNotesOff, inputs,
   mode: () => mode,
   setMode: (m) => setMode(m),
   // how many notes the running firmware plays at once (catalog guess, heard, or the Mono button)

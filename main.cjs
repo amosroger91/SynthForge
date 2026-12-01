@@ -6,6 +6,7 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const agent = require("./agent/agent-main.cjs");
+const phone = require("./phone-main.cjs");
 
 const ROOT = path.join(__dirname, "app");
 const PORT = process.env.FWSYNTH_TEST ? 0 : 47831;
@@ -60,6 +61,10 @@ function installCable() {
   }));
 }
 ipcMain.handle("install-cable", () => installCable());
+// a phone on the same Wi-Fi as a controller (phone-main.cjs): off until turned on in the app
+ipcMain.handle("phone-state", () => phone.state());
+ipcMain.handle("phone-set", (_e, on) => phone.set(!!on));
+ipcMain.handle("phone-renew", () => phone.renew());
 ipcMain.handle("copy", (_e, text) => { clipboard.writeText(String(text)); return true; });
 
 // ---------------------------------------------------------------- TONE3000
@@ -278,5 +283,6 @@ Promise.all([single(), app.whenReady()]).then(async () => {
   });
   win.webContents.setWindowOpenHandler(({ url }) => { external(url); return { action: "deny" }; });
   win.loadURL(`http://127.0.0.1:${port}/`);
+  phone.init(app.getPath("userData"), (channel, m) => { if (!win.isDestroyed()) win.webContents.send(channel, m); });
 });
 app.on("window-all-closed", () => app.quit());

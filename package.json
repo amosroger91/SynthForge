@@ -31,6 +31,7 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "phone-main.cjs",
       "agent/**/*",
       "tone3000.json",
       "package.json",
@@ -98,6 +99,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",
+    "qrcode-generator": "^1.4.4",
     "tone": "^15.1.22"
   }
 }

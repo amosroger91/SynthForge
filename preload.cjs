@@ -14,6 +14,14 @@ contextBridge.exposeInMainWorld("fwsynthNative", {
   t3kModels: (id) => ipcRenderer.invoke("t3k-models", id),
   t3kSignIn: () => ipcRenderer.invoke("t3k-signin"),
   t3kSignedIn: () => ipcRenderer.invoke("t3k-signedin"),
+  // a phone on the same Wi-Fi as a controller: its notes arrive as MIDI, its joins and leaves as events
+  phone: {
+    state: () => ipcRenderer.invoke("phone-state"),
+    set: (on) => ipcRenderer.invoke("phone-set", on),
+    renew: () => ipcRenderer.invoke("phone-renew"),
+    onMidi: (f) => { const h = (_e, m) => f(m); ipcRenderer.on("phone-midi", h); return () => ipcRenderer.off("phone-midi", h); },
+    onEvent: (f) => { const h = (_e, m) => f(m); ipcRenderer.on("phone-event", h); return () => ipcRenderer.off("phone-event", h); },
+  },
   // the assistant: its settings, the model call (keys stay in the main process), Ollama, the GPU
   agent: {
     config: () => ipcRenderer.invoke("agent-config"),

@@ -29,6 +29,7 @@
     </div>
   </div>
   <button id="agentbtn" class="agentbtn" aria-pressed="false" title="ask about anything in SynthForge, or tell it what to do">✦ Assistant</button>
+  <button id="phonebtn" class="phonebtn" title="play SynthForge from your phone over Wi-Fi: scan a QR code"><svg class="phoneico" viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="1.5" width="8" height="13" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="12.2" r=".9" fill="currentColor"/></svg><span id="phonelabel">Phone</span></button>
   <button id="panicbtn" title="release every note and sustain pedal">Notes off</button>
   <button id="settingsbtn">Setup</button>
   <button id="livebtn" class="livebtn" title="full screen, big controls, one tap per preset (Esc leaves)">LIVE</button>
@@ -194,6 +195,7 @@
     <div class="wheel" id="bend" title="pitch bend"><i></i></div>
     <div class="wheel" id="mod" title="modulation"><i></i></div>
     <span id="sustain" title="sustain pedal">SUS</span>
+    <button id="qwertybtn" class="qwertybtn" aria-pressed="true">⌨</button>
   </div>
   <div class="keys" id="keys"></div>
 </footer>
@@ -239,6 +241,27 @@
   <button type="button" id="offlinebtn" title="download every community firmware now, so the app works without internet">Make available offline</button>
   <button type="button" id="t3kkeybtn" class="keybtn" title="the TONE3000 API key SynthForge uses to open their library">🔑 TONE3000 key</button>
   <span id="offlinestat"></span></div>
+</dialog>
+
+<dialog id="phonedlg" class="phonedlg" aria-labelledby="phonetitle">
+  <div class="dialoghead"><h3 id="phonetitle"><svg class="phoneico" viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="1.5" width="8" height="13" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="12.2" r=".9" fill="currentColor"/></svg> Play from your phone</h3><button id="phoneclose">Close</button></div>
+  <label class="phoneon"><input type="checkbox" id="phoneon"> Let a phone on this Wi-Fi play SynthForge</label>
+  <p id="phonemsg" class="dim"></p>
+  <div id="phonebody" class="phonebody" hidden>
+    <div id="phoneqr" class="phoneqr" aria-label="QR code for the phone link"></div>
+    <div class="phoneinfo">
+      <ol>
+        <li>Put your phone on the <b>same Wi-Fi</b> as this computer.</li>
+        <li>Point the phone's camera at the code and open the link.</li>
+        <li>Play: keys, 16 pads, pitch bend, mod and sustain, with several fingers at once. Turn the phone sideways for more keys.</li>
+      </ol>
+      <label id="phoneaddrrow" hidden>This computer on <select id="phoneaddr"></select></label>
+      <div class="phonelink"><code id="phoneurl"></code><button type="button" id="phonecopy">Copy link</button></div>
+      <div id="phonelist"></div>
+      <p class="dim">If Windows asks whether SynthForge may use the network, allow it on <b>private networks</b>, or phones can't connect.
+        The link is secret: anyone with it can play while this is on. <button type="button" id="phonerenew">New link</button> disconnects every phone that has the old one.</p>
+    </div>
+  </div>
 </dialog>
 
 <dialog id="t3kkey">

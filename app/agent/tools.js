@@ -336,6 +336,16 @@ export function makeTools(api) {
     { name: "set_master", description: "Master volume, 0..150 percent (100 = unity).",
       parameters: S({ percent: { type: "number" } }, ["percent"]),
       run: async ({ percent }) => { const s = sound.snapshot(); s.master = Math.round(Math.min(150, Math.max(0, +percent))); await sound.restore(s); return { master_percent: s.master }; } },
+    { name: "phone_controller", description: "A phone on the same Wi-Fi as a controller: action \"status\" (is it on, the link, connected phones), \"on\" (lets phones connect and returns the link), \"off\", or \"show\" (turns it on and opens the dialog with the QR code for the user to scan). Use show when the user wants to play from their phone.",
+      parameters: S({ action: { type: "string", enum: ["status", "on", "off", "show"] } }, ["action"]),
+      run: async ({ action }) => {
+        if (!api.inputs?.phone) throw new Error("the phone link needs the SynthForge app");
+        let s = await api.inputs.phone(action === "on" || action === "show" ? { on: true } : action === "off" ? { on: false } : null);
+        if (action === "show") { await api.inputs.openPhone(); s = await api.inputs.phone(); }
+        const urls = s.urls.filter((u) => !u.virtual).length ? s.urls.filter((u) => !u.virtual) : s.urls;
+        return { on: s.on, listening: s.running, error: s.error || undefined, links: urls.map((u) => ({ url: u.url, network: u.name })), phones: s.phones.map((p) => p.name),
+          note: s.running ? "The phone must be on the same Wi-Fi; scan the QR code in the Phone dialog (header). If Windows asked about the network, allow private networks." : "Off: no phone can connect." };
+      } },
     { name: "set_aux_input", description: "The audio input (e.g. a guitar on an audio interface) through its own chain: on/off, gain in dB (-24..24), and whether the synth plays too.",
       parameters: S({ on: { type: "boolean" }, gain_db: { type: "number" }, synth_plays: { type: "boolean" } }),
       run: async ({ on, gain_db, synth_plays }) => {

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#121418">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="referrer" content="no-referrer">
+<title>SynthForge controller</title>
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="phone.css">
+</head>
+<body>
+<header>
+  <span id="dot" class="dot" aria-hidden="true"></span>
+  <span id="status" class="status" role="status">Connecting…</span>
+  <nav id="tabs">
+    <button data-tab="keys" class="on">Keys</button>
+    <button data-tab="pads">Pads</button>
+  </nav>
+  <div class="oct" id="octbox">
+    <button id="octdown" aria-label="octave down">−</button>
+    <span id="octname">C3</span>
+    <button id="octup" aria-label="octave up">+</button>
+  </div>
+  <button id="sus" aria-pressed="false" title="sustain pedal: tap to hold, tap again to let go">SUS</button>
+  <button id="full" aria-label="full screen">⤢</button>
+</header>
+<main>
+  <div class="strips">
+    <div class="strip" id="bend" aria-label="pitch bend"><i></i><span>BEND</span></div>
+    <div class="strip" id="mod" aria-label="modulation"><i></i><span>MOD</span></div>
+  </div>
+  <div id="keys" class="keys"></div>
+  <div id="pads" class="pads" hidden></div>
+</main>
+<div id="rotate">Turn your phone sideways for more keys</div>
+<div id="cover" hidden><div><b id="covertitle">Connecting to SynthForge…</b><p id="covertext">Your phone has to be on the same Wi-Fi as the computer.</p></div></div>
+<script src="phone.js"></script>
+</body>
+</html>

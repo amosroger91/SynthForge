@@ -1,7 +1,7 @@
 <p align="center"><img src="app/brand/logo.png" alt="SynthForge" width="420"></p>
 
 <p align="center">
-  <b>A desktop synth and live rig for any MIDI controller.</b><br>
+  <b>A desktop synth and live rig for any MIDI controller, your computer keyboard or your phone.</b><br>
   Hundreds of FM-1 community firmwares, a DX7, neural amp models, a pedalboard,<br>
   and an assistant that can work every part of it, from a chat or from Claude, ChatGPT or any MCP client.
 </p>
@@ -17,9 +17,18 @@
 
 ![SynthForge in Community mode: the Felucca firmware, its screen, a NAM amp and the pedalboard](docs/screenshots/community.png)
 
-Plug in a keyboard, pads and a foot controller (all at once if you like), pick a firmware or a DX7 patch, run it
-through a real amp model and a board of pedals, and take it on stage in full-screen Live mode. Everything works
-offline, and a **SynthForge** recording device carries the sound into Audacity, a DAW or OBS.
+### You don't need a studio to start
+
+No vintage Yamaha, no effects pedals, no amps or cabs, not even a MIDI controller. SynthForge brings the DX7, the
+pedalboard, the amp and the cab, and you can play it from **your computer's keyboard** or **your phone**. You don't
+need to understand the technical side either: ask the **✦ Assistant** in plain words ("make it sound like an
+80s ballad", "what chords go with A minor?", "give me a crunchy guitar amp") and it sets everything up for you,
+explains what it did, and plays it back.
+
+When you do have gear, it all fits: plug in a keyboard, pads and a foot controller (all at once if you like), pick
+a firmware or a DX7 patch, run it through a real amp model and a board of pedals, and take it on stage in
+full-screen Live mode. Everything works offline, and a **SynthForge** recording device carries the sound into
+Audacity, a DAW or OBS.
 
 ## What's inside
 
@@ -29,6 +38,8 @@ offline, and a **SynthForge** recording device carries the sound into Audacity, 
 | 🎹 **DX7 mode** | A 6-operator FM synth in the style of the Yamaha DX7, with a full voice editor. Loads 32-voice `.syx` banks and names the chord you're holding. |
 | 🔊 **Amp and cab** | A [NAM](https://www.neuralampmodeler.com/) amp model with Drive, then an impulse response (cab or room) with Mix, then master volume (0–150 %). Load your own `.nam` and `.wav` files, or browse TONE3000's library in the app. |
 | 🧩 **Pedalboard** | 19 stompboxes (compressor, overdrive, fuzz, wah, chorus, phaser, delays, reverbs, EQ, pitch shift and more) before the amp or after the cab. Drag to reorder; save boards. |
+| ⌨️ **Computer keyboard** | No MIDI controller? Play from the letters: A W S E D… are the piano keys, Z / X change octave, C / V play softer or harder. |
+| 📱 **Phone as a controller** | Scan a QR code and your phone becomes a multi-touch keyboard with pads, pitch bend, mod and sustain, over Wi-Fi with no app to install. |
 | 🎸 **Aux input** | A guitar, bass, microphone or any instrument on your audio interface gets its own amp, cab and pedals, alongside the synth or instead of it. |
 | 🎤 **Voice cleanup** | Noise suppression, echo cancellation, filtering, a gate and compression for microphones, on automatically when the input looks like a mic or headset. |
 | ⏱️ **Metronome** | 30–300 BPM, beats per bar, accented downbeat and its own volume. You hear it; recordings don't. |
@@ -132,6 +143,39 @@ Then either **Copy MCP config (JSON)** into the client's MCP settings, or run th
 The server is `mcp/synthforge-mcp.cjs`. It reaches the running app over a local connection that needs a
 per-install token, and web pages can't use it. Each call an MCP client makes shows in the chat as a dashed chip.
 
+## No MIDI controller? Use your keyboard or your phone
+
+**Computer keyboard:** the letters play the keys, laid out like a piano. The on-screen keys show which letter
+plays them.
+
+| Keys | Plays |
+|---|---|
+| `A S D F G H J K L ;` | the white keys, from C (C4 to start) |
+| `W E` · `T Y U` · `O P` | the black keys in between |
+| `Z` / `X` | an octave down / up (the **⌨** button left of the keys shows where you are) |
+| `C` / `V` | softer / harder |
+
+It goes by key position, so AZERTY and QWERTZ keyboards get the same layout. It never plays while you type in a
+text box, and the **⌨** button turns it off.
+
+**Your phone:** click **Phone** in the header and tick **Let a phone on this Wi-Fi play SynthForge**. With the
+phone on the **same Wi-Fi** as the computer, scan the QR code with its camera. The page that opens is a controller:
+
+- **Keys:** play with several fingers at once, and slide between keys. Lower on a key plays louder, and − / +
+  change the octave. Turn the phone sideways for more keys.
+- **Pads:** 16 of them (notes 36–51 on channel 10, like an MPK Mini's pads).
+- **Strips and sustain:** a **bend** strip that springs back, a **mod** strip, and a **SUS** toggle.
+
+Notes travel over a WebSocket on your local network, one tiny message per touch, so they arrive as you play
+(about 1–2 ms from a tap to the app in our test). The phone shows up as its own controller, so its keys and pads
+can be bound to anything under **Controls**. Several phones can play at once.
+
+- **The link is secret:** anyone with it can play while the switch is on. **New link** disconnects every phone that
+  has the old one, and switching it off closes the connection.
+- **Windows firewall:** the first time, Windows may ask whether SynthForge can use the network. Allow it on
+  **private networks**, or phones can't connect. Guest Wi-Fi networks often keep devices apart, which blocks
+  phones too.
+
 ## Controllers and controls
 
 SynthForge listens to every MIDI controller you plug in. **Controllers** in **Setup** lists them; untick one to
@@ -202,6 +246,9 @@ npm start
   voice filtering using rendered audio samples.
 - `npx electron scripts/agent-check.cjs [ollama-model]` tests every assistant tool, the MCP bridge and the panel.
   Given an Ollama model name, it also runs a real chat turn with that model.
+- `npx electron scripts/phone-check.cjs` plays from the computer keyboard and from the phone page over its
+  WebSocket. It times the notes, and checks that a vanished phone lets go of its notes, that wrong links get
+  nothing, and that **New link** and **Off** cut phones off.
 - `npx electron scripts/smoke.cjs [fm1]` drives the app.
 - `scripts/fx-check.cjs <model.nam> <ir.wav>` measures the amp/cab/master chain, and `scripts/pedal-check.cjs` the
   pedalboard.
