@@ -1,6 +1,7 @@
 // Electron shell: serves ./app over a loopback HTTP server (AudioWorklets and wasm need http, not
 // file://), lets the page use Web MIDI without asking, and lets audio start without a click.
-const { app, BrowserWindow, session, shell } = require("electron");
+const { app, BrowserWindow, session, shell, ipcMain } = require("electron");
+const { execFile } = require("node:child_process");
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -28,6 +29,21 @@ function serve() {
   return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server.address().port)));
 }
 
+// "Install" in the app: VB-Audio's VB-CABLE (bundled unchanged) plus naming it "fwsynth", run
+// elevated (Windows asks for admin). Packaged: resources/; from source: installer/.
+function installCable() {
+  const res = app.isPackaged ? process.resourcesPath : path.join(__dirname, "installer");
+  const script = path.join(res, "install-cable.ps1"), dir = path.join(res, "vbcable");
+  if (!fs.existsSync(path.join(dir, "VBCABLE_Setup_x64.exe"))) return Promise.resolve({ ok: false, error: "VB-CABLE pack missing from this build" });
+  const q = (s) => "'" + s.replace(/'/g, "''") + "'";
+  const cmd = `try { $p = Start-Process powershell -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',${q('"' + script + '"')},'-Dir',${q('"' + dir + '"')}); exit $p.ExitCode } catch { exit 1223 }`;
+  return new Promise((ok) => execFile("powershell", ["-NoProfile", "-NonInteractive", "-Command", cmd], { windowsHide: true }, (err) => {
+    const code = err ? err.code : 0;
+    ok(code === 0 ? { ok: true } : { ok: false, error: code === 1223 ? "cancelled" : "setup failed (" + code + ")" });
+  }));
+}
+ipcMain.handle("install-cable", () => installCable());
+
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 
 // One window at a time: a new launch tells the running one to quit, waits for it to let go,
@@ -53,7 +69,7 @@ Promise.all([single(), app.whenReady()]).then(async () => {
   session.defaultSession.setPermissionCheckHandler((_wc, perm) => allow.has(perm) || perm === "media");
   const win = new BrowserWindow({
     width: 1400, height: 940, backgroundColor: "#14161a", title: "fwsynth",
-    autoHideMenuBar: true, webPreferences: { contextIsolation: true },
+    autoHideMenuBar: true, webPreferences: { contextIsolation: true, preload: path.join(__dirname, "preload.cjs") },
   });
   // links out (a firmware's source) open in the system browser, never in the app's window
   const external = (url) => { if (/^https?:\/\//.test(url) && !url.startsWith(`http://127.0.0.1:${port}/`)) { shell.openExternal(url); return true; } return false; };

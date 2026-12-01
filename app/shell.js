@@ -542,6 +542,7 @@ async function listOutputs() {
   const o = want === null ? cable : [...sendSel.options].find((o) => o.text === want);
   sendSel.value = o ? o.value : "";
   $("#recinfo").hidden = !cable;
+  $("#cableoffer").hidden = !!cable || !window.fwsynthNative;
   $("#recinfo").classList.toggle("on", !!cable && sendSel.value === cable.value);
   wireSend();
 }
@@ -562,6 +563,19 @@ async function wireSend() {
     await sendEl.play();
   } catch (e) { hint.textContent = "Send to: " + e.message; }
 }
+// no cable yet: "Install recording device" (VB-Audio's VB-CABLE, named "fwsynth"); once it
+// shows up, fwsynth sends to it
+$("#cableinstall").addEventListener("click", async () => {
+  const b = $("#cableinstall");
+  b.disabled = true; b.textContent = "Installing… (allow it in Windows' prompt)";
+  const r = await window.fwsynthNative.installCable();
+  if (r.ok) {
+    LS.set("sendto", null); // send to the new cable
+    for (let i = 0; i < 20 && $("#recinfo").hidden; i++) { await listOutputs(); await new Promise((ok) => setTimeout(ok, 500)); }
+    hint.textContent = $("#recinfo").hidden ? "Recording device installed: restart Windows to finish." : "Recording device ready: pick “fwsynth” as the input in Audacity, a DAW or OBS.";
+  } else hint.textContent = r.error === "cancelled" ? "Install cancelled." : "Couldn't install the recording device: " + r.error;
+  b.disabled = false; b.textContent = "Install recording device";
+});
 sendSel.addEventListener("change", () => { LS.set("sendto", sendSel.value ? sendSel.selectedOptions[0].text : ""); sendOut = null; listOutputs(); });
 navigator.mediaDevices?.addEventListener("devicechange", listOutputs);
 setInterval(() => { if (sendSel.value && frame.contentWindow?.fwsynthOut !== sendOut) wireSend(); }, 1000);

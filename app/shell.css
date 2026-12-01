@@ -186,4 +186,10 @@ body.over #hint { color: var(--red); font-weight: 600; }
 #recinfo.on .on-text { display: inline; }
 #recinfo.on .off-text { display: none; }
 #recinfo a { color: var(--learn); text-decoration: none; }
-#recinfo a:hover { text-decoration: underline; }
+#recinfo a:hover, #cableoffer a:hover { text-decoration: underline; }
+#cableoffer { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--dim); }
+#cableoffer[hidden] { display: none; }
+#cableinstall { background: var(--red); color: #fff; border: 0; border-radius: 6px; padding: 5px 12px; font-weight: 600; cursor: pointer; }
+#cableinstall:hover { filter: brightness(1.12); }
+#cableinstall:disabled { opacity: .7; cursor: wait; }
+#cableoffer a { color: var(--learn); text-decoration: none; }

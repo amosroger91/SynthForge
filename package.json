@@ -26,6 +26,7 @@
     },
     "files": [
       "main.cjs",
+      "preload.cjs",
       "package.json",
       "app/**/*",
       "!app/dx7/dx7.js",
@@ -47,6 +48,10 @@
       {
         "from": "installer/name-device.ps1",
         "to": "name-device.ps1"
+      },
+      {
+        "from": "installer/install-cable.ps1",
+        "to": "install-cable.ps1"
       }
     ],
     "win": {
