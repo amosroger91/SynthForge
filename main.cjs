@@ -1,0 +1,44 @@
+// Electron shell: serves ./app over a loopback HTTP server (AudioWorklets and wasm need http, not
+// file://), lets the page use Web MIDI without asking, and lets audio start without a click.
+const { app, BrowserWindow, session } = require("electron");
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const ROOT = path.join(__dirname, "app");
+const TYPES = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript",
+  ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm",
+  ".png": "image/png", ".svg": "image/svg+xml", ".glb": "model/gltf-binary", ".pdf": "application/pdf",
+  ".wav": "audio/wav", ".syx": "application/octet-stream", ".woff2": "font/woff2", ".woff": "font/woff",
+};
+
+function serve() {
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, "http://x");
+    let file = path.normalize(path.join(ROOT, decodeURIComponent(url.pathname)));
+    if (!file.startsWith(ROOT)) { res.writeHead(403).end(); return; }
+    if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, "index.html");
+    fs.readFile(file, (err, data) => {
+      if (err) { res.writeHead(404).end("not found"); return; }
+      res.writeHead(200, { "Content-Type": TYPES[path.extname(file).toLowerCase()] || "application/octet-stream", "Cache-Control": "no-cache" });
+      res.end(data);
+    });
+  });
+  return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server.address().port)));
+}
+
+app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+
+app.whenReady().then(async () => {
+  const port = await serve();
+  const allow = new Set(["midi", "midiSysex"]);
+  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(allow.has(perm)));
+  session.defaultSession.setPermissionCheckHandler((_wc, perm) => allow.has(perm));
+  const win = new BrowserWindow({
+    width: 1400, height: 940, backgroundColor: "#14161a", title: "fwsynth",
+    autoHideMenuBar: true, webPreferences: { contextIsolation: true },
+  });
+  win.loadURL(`http://127.0.0.1:${port}/`);
+});
+app.on("window-all-closed", () => app.quit());

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fwsynth</title>
+<link rel="stylesheet" href="shell.css">
+</head>
+<body>
+<header>
+  <h1>fwsynth</h1>
+  <nav id="modes">
+    <button data-mode="fm1">FM-1 firmware</button>
+    <button data-mode="dx7">DX7</button>
+  </nav>
+  <label>Controller <select id="midiin"><option value="">none</option></select><span id="act"></span></label>
+  <label title="channel the keys reach the firmware on">Ch <select id="midich"></select></label>
+  <label title="FM-1 mode: play the panel's own keys instead of sending MIDI notes (for firmwares that ignore MIDI in)"><input type="checkbox" id="panelkeys"> Panel keys</label>
+  <label title="knob movement per encoder click">Knob step <input type="number" id="step" min="1" max="16" value="2"></label>
+  <span id="status"></span>
+</header>
+
+<main>
+  <iframe id="engine" title="synth engine" allow="midi; autoplay"></iframe>
+</main>
+
+<section id="mpk">
+  <div class="mpkhead">
+    <strong>MPK Mini</strong>
+    <span id="modename"></span>
+    <button id="learn" title="click a knob or pad below, then move or hit it on the MPK">Learn controls</button>
+    <button id="resetmap">Reset this mode's map</button>
+    <button id="resetprofile">Reset learned controls</button>
+    <span id="hint"></span>
+  </div>
+  <div class="mpkbody">
+    <div class="joy"><div class="stick" id="stick"></div><small>bend / mod</small></div>
+    <div class="pads">
+      <div class="bank"><small>Bank A</small><div class="grid" id="bankA"></div></div>
+      <div class="bank"><small>Bank B</small><div class="grid" id="bankB"></div></div>
+    </div>
+    <div class="knobs" id="knobs"></div>
+  </div>
+</section>
+
+<script type="module" src="shell.js"></script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+node_modules/
+vendor/
+app/fm1/
+app/dx7/bundle.js
+smoke.png

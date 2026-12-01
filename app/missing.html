@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Not built yet</title>
+<style>
+  body { margin: 0; background: #0d0e11; color: #e7e9ee; font: 14px/1.5 system-ui, "Segoe UI", sans-serif; display: grid; place-items: center; min-height: 100vh; }
+  div { max-width: 560px; padding: 24px; } code { background: #262a32; padding: 2px 6px; border-radius: 4px; }
+</style></head>
+<body><div id="m"></div>
+<script>
+  const mode = new URLSearchParams(location.search).get("mode");
+  document.getElementById("m").innerHTML = mode === "dx7"
+    ? "<h2>The DX7 page isn't built</h2><p>In the fwsynth folder run <code>npm run build:dx7</code>, then switch modes again.</p>"
+    : "<h2>The FM-1 emulator isn't built</h2><p>fwsynth runs firmwares with <a style='color:#ff9f1c' href='https://github.com/joakimeriksson/fm1-emu'>fm1-emu</a> (MIT), built to WebAssembly. In the fwsynth folder run <code>npm run build:fm1</code> (needs Rust with the wasm32-unknown-unknown target), then switch modes again.</p>";
+</script></body></html>

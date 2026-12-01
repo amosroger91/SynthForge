@@ -1,0 +1,18 @@
+{
+  "name": "fwsynth",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Desktop synth: FM-1 firmwares (fm1-emu) and a DX7, played from an Akai MPK Mini.",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "build:fm1": "bash vendor/fm1-emu/web/build.sh && node scripts/prepare-fm1.mjs",
+    "prepare:fm1": "node scripts/prepare-fm1.mjs",
+    "build:dx7": "esbuild app/dx7/dx7.js --bundle --format=iife --outfile=app/dx7/bundle.js",
+    "test": "node --test test/mapping.test.mjs"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "esbuild": "^0.24.0"
+  }
+}
