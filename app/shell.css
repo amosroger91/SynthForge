@@ -247,3 +247,58 @@ body.over #hint { color: var(--red); font-weight: 600; }
 #fwbar .hubcredit { flex-basis: 100%; font-size: 11px; color: var(--dim); margin-top: -4px; }
 #fwbar .hubcredit a { color: var(--learn); text-decoration: none; }
 #fwbar .hubcredit a:hover { text-decoration: underline; }
+
+/* ---------------------------------------------------------------- pedalboard */
+#fxbar .pedalsbtn { font-weight: 700; letter-spacing: .06em; border-radius: 7px; }
+#fxbar .pedalsbtn.live { color: var(--on); border-color: #3ddc9766; }
+#fxbar .pedalsbtn[aria-pressed="true"] { background: var(--panel2); box-shadow: inset 0 0 0 1px var(--on); }
+#board { border-bottom: 1px solid var(--line); background: repeating-linear-gradient(90deg, #191b20 0 6px, #1c1f25 6px 12px); }
+#board .boardbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 16px 0; color: var(--dim); font-size: 12px; }
+#board .boardbar b { color: var(--text); font-size: 13px; letter-spacing: .04em; }
+#board .boardbar input { width: 150px; }
+#board .boardbar .tip { flex: 1; min-width: 200px; }
+#board .boardbar .tip b { font-size: 12px; color: var(--dim); }
+#board .boardbar .credit a { color: var(--learn); text-decoration: none; }
+#board .floor { display: flex; gap: 14px; align-items: stretch; padding: 10px 16px 14px; overflow-x: auto; }
+#board .lane { display: flex; gap: 10px; align-items: stretch; min-width: 60px; padding: 4px; border-radius: 12px; border: 1px dashed transparent; }
+#board .lane.dropend { border-color: var(--learn); }
+#board .ampblock { flex: none; display: grid; grid-template-columns: auto; align-content: center; gap: 2px; padding: 10px 14px; border-radius: 12px;
+  background: linear-gradient(180deg, #2a2d35, #1d2026); border: 1px solid var(--line); color: var(--dim); font-size: 11px; min-width: 110px; text-align: center; }
+#board .ampblock b { color: var(--text); letter-spacing: .12em; font-size: 11px; margin-top: 4px; }
+#board .ampblock span { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#board .ampblock.live { border-color: #4cc9f066; }
+#board .addpedal { flex: none; width: 46px; font-size: 22px; color: var(--dim); border: 1px dashed var(--line); background: transparent; border-radius: 12px; }
+#board .addpedal:hover { color: var(--text); border-color: var(--dim); }
+.pedal { --c: #888; flex: none; position: relative; min-width: 128px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 8px 10px;
+  border-radius: 12px; background: linear-gradient(160deg, color-mix(in srgb, var(--c) 78%, #fff 6%), color-mix(in srgb, var(--c) 55%, #000)); color: #111;
+  box-shadow: 0 6px 14px #0008, inset 0 1px 0 #ffffff55; cursor: grab; user-select: none; }
+.pedal:not(.on) { filter: saturate(.55) brightness(.8); }
+.pedal.dragging { opacity: .4; }
+.pedal.dropbefore { box-shadow: -4px 0 0 0 var(--learn), 0 6px 14px #0008; }
+.pedal header { width: 100%; display: flex; justify-content: space-between; align-items: center; font-size: 11px; }
+.pedal header b { background: #0003; color: #fff; padding: 1px 6px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 110px; }
+.pedal .x { background: #0003; color: #fff; border: 0; padding: 0 5px; font-size: 11px; border-radius: 4px; }
+.pedal .knobs { display: flex; justify-content: center; gap: 4px 6px; margin-bottom: 18px; }
+.pk { display: flex; flex-direction: column; align-items: center; width: 40px; font-size: 9px; line-height: 1.1; }
+.pk .dial { --x: .5; width: 30px; height: 30px; border-radius: 50%; cursor: ns-resize; position: relative; touch-action: none;
+  background: radial-gradient(circle at 40% 35%, #555, #151515 70%); box-shadow: 0 2px 4px #0009, 0 0 0 2px #0004; }
+.pk .dial::before { content: ""; position: absolute; inset: -3px; border-radius: 50%;
+  background: conic-gradient(from 225deg, #fffc calc(var(--x) * 270deg), #0000 0 270deg, #0000 0);
+  -webkit-mask: radial-gradient(circle, transparent 15px, #000 16px); mask: radial-gradient(circle, transparent 15px, #000 16px); }
+.pk .dial::after { content: ""; position: absolute; left: 50%; top: 3px; width: 2px; height: 10px; margin-left: -1px; background: #fff; border-radius: 1px;
+  transform-origin: 50% 12px; transform: rotate(calc(-135deg + var(--x) * 270deg)); }
+.pk .lbl { margin-top: 3px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+.pk .val { opacity: .7; white-space: nowrap; }
+.pk.turning .val, .pk:hover .val { opacity: 1; font-weight: 700; }
+.pedal .foot { margin-top: auto; width: 44px; height: 44px; border-radius: 50%; position: relative; border: 0; cursor: pointer;
+  background: radial-gradient(circle at 40% 35%, #f2f2f2, #9a9a9a 55%, #555); box-shadow: 0 3px 6px #0009, inset 0 -2px 3px #0005; }
+.pedal .foot:active { transform: translateY(1px) scale(.98); }
+.pedal .led { position: absolute; top: -16px; left: 50%; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: #400; box-shadow: inset 0 1px 2px #000a; }
+.pedal.on .led { background: #ff3b3b; box-shadow: 0 0 10px #ff3b3b, 0 0 3px #fff inset; }
+#pedalmenu { position: fixed; z-index: 50; display: grid; gap: 2px; padding: 6px; width: 200px; max-height: 420px; overflow: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px #000a; }
+#pedalmenu[hidden] { display: none; }
+#pedalmenu button { --c: #888; display: flex; gap: 8px; align-items: center; text-align: left; border: 0; background: transparent; padding: 6px 8px; border-radius: 6px; }
+#pedalmenu button:hover { background: var(--panel2); }
+#pedalmenu .sw { width: 12px; height: 12px; border-radius: 3px; background: var(--c); }
+body.pblearn .pedal .pk .dial, body.pblearn .pedal .foot { outline: 2px dashed var(--learn); outline-offset: 2px; }

@@ -31,6 +31,9 @@ neural-amp-modeler-wasm, by TONE3000. MIT License.
   https://github.com/tone-3000/neural-amp-modeler-wasm
   Plays NAM amp models. Built on NeuralAmpModelerCore by Steven Atkinson (MIT).
 
+Tone.js, by Yotam Mann and contributors. MIT License.
+  https://tonejs.github.io  ·  the pedalboard's effects.
+
 TONE3000 (www.tone3000.com): the library of amp models and IRs behind Browse. Each
   tone belongs to its creator under the licence shown with it in fwsynth.
 

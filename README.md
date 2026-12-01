@@ -12,6 +12,9 @@ A desktop synth for the **Akai MPK Mini**. The app is called **fwsynth**. Plug i
   - **Amp:** a [NAM](https://www.neuralampmodeler.com/) amp model, with Drive.
   - **Cab or room:** an impulse response (IR), with Mix.
   - **Where they come from:** load your own `.nam` and `.wav` files, or browse TONE3000's library in the app.
+- **Pedalboard:** 19 stompboxes (compressor, overdrive, fuzz, wah, chorus, phaser, delays, reverbs, EQ, pitch shift
+  and more) before the amp or after the cab. Drag them to reorder, save boards, and right-click any knob or footswitch
+  to play it from an MPK knob or pad.
 - **Record it anywhere:** the installer adds a recording device called **fwsynth**, using VB-Audio's VB-CABLE. Pick
   "fwsynth" as the input in Audacity, a DAW or OBS while you keep hearing it on your speakers ("Hear on").
 
@@ -76,7 +79,7 @@ npm start
 **Tests:**
 - `npm test` covers the mapping, chords and voice counting.
 - `npx electron scripts/smoke.cjs [fm1]` drives the app.
-- `scripts/fx-check.cjs <model.nam> <ir.wav>` measures the amp/cab/master chain.
+- `scripts/fx-check.cjs <model.nam> <ir.wav>` measures the amp/cab/master chain, and `scripts/pedal-check.cjs` the pedalboard.
 - `scripts/key-check.cjs` checks the TONE3000 key field, and `scripts/t3k-check.cjs` checks its sign-in callback.
 
 ## Credits
@@ -96,6 +99,7 @@ SynthFoundry stands on other people's work. Thank you:
   models. Each tone belongs to its creator under the licence shown with it.
 - **[Neural Amp Modeler](https://github.com/sdatkinson/NeuralAmpModelerCore)** by Steven Atkinson (MIT): the NAM
   format and core.
+- **[Tone.js](https://tonejs.github.io)** by Yotam Mann and contributors (MIT): the pedalboard's effects.
 - **[VB-CABLE](https://vb-audio.com/Cable/)** by VB-Audio Software (Vincent Burel): the virtual audio cable behind the
   "fwsynth" recording device. It's donationware, so please
   [support VB-Audio](https://vb-audio.com/Cable/) if it's useful to you.

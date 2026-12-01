@@ -79,5 +79,8 @@
       "createDesktopShortcut": true,
       "runAfterFinish": true
     }
+  },
+  "dependencies": {
+    "tone": "^15.1.22"
   }
 }

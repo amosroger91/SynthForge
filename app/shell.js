@@ -4,7 +4,7 @@
 // emulator's page runs hidden). Only the shell opens the controller: on Windows a MIDI input can
 // be open in one place at a time.
 import {
-  KNOBS, CONTROLS, isKnob, defaultProfile, matchControl, bindingFrom, MODES, targetLabel, Relative, fm1KeyId,
+  KNOBS, CONTROLS, isKnob, defaultProfile, matchControl, bindingFrom, MODES, targetLabel, targetsFor, extraTargets, Relative, fm1KeyId,
 } from "./mapping.js";
 import { identify, suggest, voice, noteName, NOTE_NAMES } from "./chords.js";
 import { initSound } from "./sound.js";
@@ -169,6 +169,7 @@ function handle(bytes) {
   actOff = setTimeout(() => $("#act").classList.remove("on"), 100);
 
   if (learning && learnCtl) return learn(bytes);
+  if (pbLearn) return learnPedal(bytes);
   const m = matchControl(profile, bytes);
   if (m) return control(m);
 
@@ -191,6 +192,7 @@ function control({ ctl, value, down, momentary }) {
   show(ctl, value, down);
   const t = maps[mode][ctl];
   if (!t || t === "none") return;
+  if (t.startsWith("pb:")) return sound.board.control(t, value, down);
   if (mode === "fm1") {
     if (t.startsWith("enc:")) {
       const n = rel.clicks(ctl, value);
@@ -206,6 +208,32 @@ function control({ ctl, value, down, momentary }) {
     }
   } else if (t.startsWith("p:")) post({ type: "param", name: t.slice(2), value });
   else if (down) post({ type: "action", name: t });
+}
+
+// ---------------------------------------------------------------- a pedal's knob or footswitch -> the MPK
+// right-click on the board, then turn a knob (for a pedal knob) or hit a pad (for a footswitch):
+// that MPK control now plays it, in the mode you're in (Escape cancels)
+let pbLearn = null;
+function startPedalLearn(target, kind, label) {
+  pbLearn = { target, kind, label };
+  document.body.classList.add("pblearn");
+  hint.textContent = `${kind === "knob" ? "Turn a knob" : "Hit a pad"} on the MPK for “${label}” (Escape cancels).`;
+}
+function learnPedal(bytes) {
+  const m = matchControl(profile, bytes);
+  if (!m || (pbLearn.kind === "knob") !== isKnob(m.ctl) || (pbLearn.kind === "pad" && !m.down)) return;
+  for (const c of CONTROLS) if (maps[mode][c] === pbLearn.target) maps[mode][c] = MODES[mode].defaults[c] === pbLearn.target ? "none" : MODES[mode].defaults[c];
+  maps[mode][m.ctl] = pbLearn.target;
+  saveMap();
+  const what = isKnob(m.ctl) ? `Knob ${m.ctl.slice(1)}` : `Pad ${m.ctl.slice(1)} (bank ${m.ctl[0]})`;
+  hint.textContent = `${what} now plays “${pbLearn.label}” in ${MODES[mode].name} mode.`;
+  pbLearn = null;
+  document.body.classList.remove("pblearn");
+  renderMpk(); renderEditor();
+}
+addEventListener("keydown", (e) => { if (e.key === "Escape" && pbLearn) { pbLearn = null; document.body.classList.remove("pblearn"); hint.textContent = ""; } });
+function saveMap() {
+  LS.set("map." + mode, Object.fromEntries(Object.entries(maps[mode]).filter(([k, v]) => MODES[mode].defaults[k] !== v)));
 }
 
 // ---------------------------------------------------------------- learning
@@ -507,11 +535,12 @@ function renderEditor() {
     const l = document.createElement("label");
     l.textContent = isKnob(ctl) ? `Knob ${ctl.slice(1)}` : `Pad ${ctl.slice(1)} · bank ${ctl[0]}`;
     const sel = document.createElement("select");
-    for (const t of MODES[mode].targets[isKnob(ctl) ? "knob" : "pad"]) sel.add(new Option(t.label, t.id));
+    for (const t of targetsFor(mode, ctl)) sel.add(new Option(t.label, t.id));
     sel.value = maps[mode][ctl] || "none";
+    if (sel.value !== (maps[mode][ctl] || "none")) { sel.add(new Option("(a removed pedal)", maps[mode][ctl])); sel.value = maps[mode][ctl]; }
     sel.addEventListener("change", () => {
       maps[mode][ctl] = sel.value;
-      LS.set("map." + mode, Object.fromEntries(Object.entries(maps[mode]).filter(([k, v]) => MODES[mode].defaults[k] !== v)));
+      saveMap();
       renderMpk();
     });
     const small = document.createElement("small");
@@ -612,7 +641,17 @@ navigator.mediaDevices?.addEventListener("devicechange", listOutputs);
 setInterval(() => { if (sendSel.value && finalOut() !== sendOut) wireSend(); }, 1000);
 listOutputs();
 
-const sound = initSound({ LS, hint, frame });
+const sound = initSound({ LS, hint, frame, onLearn: startPedalLearn });
+// the pedals' knobs and footswitches, as targets for the MPK map (and its labels)
+function syncPedalTargets() {
+  const t = sound.board.targets(), key = JSON.stringify(t);
+  if (key === syncPedalTargets.key) return;
+  syncPedalTargets.key = key;
+  extraTargets.knob = t.knob; extraTargets.pad = t.pad;
+  renderMpk(); if (!$("#editor").hidden) renderEditor();
+}
+setInterval(syncPedalTargets, 300);
+syncPedalTargets();
 renderKeys();
 setMode(mode);
-window.fwsynth = { handle, measureVoices, fx: () => sound.status(), addFile: (f, k) => sound.addFile(f, k), hear: () => ({ sink: frame.contentWindow?.fwsynthOut?.context.sinkId, picked: hearSel.selectedOptions[0]?.text }), send: () => ({ playing: !sendEl.paused, sink: sendEl.sinkId, tracks: sendEl.srcObject?.getAudioTracks().length || 0 }) };                 // (the smoke test plays through this, as the MPK would)
+window.fwsynth = { handle, measureVoices, board: () => sound.board, maps: () => maps[mode], fx: () => sound.status(), addFile: (f, k) => sound.addFile(f, k), hear: () => ({ sink: frame.contentWindow?.fwsynthOut?.context.sinkId, picked: hearSel.selectedOptions[0]?.text }), send: () => ({ playing: !sendEl.paused, sink: sendEl.sinkId, tracks: sendEl.srcObject?.getAudioTracks().length || 0 }) };                 // (the smoke test plays through this, as the MPK would)

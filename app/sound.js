@@ -3,14 +3,16 @@
 // TONE3000 (picked in their own browser, downloaded when you pick it, shown with its creator,
 // licence and art as TONE3000 asks). The chain itself runs in the engine page (fx/fx.js); this
 // side keeps the settings and hands them over whenever they change or the engine page reloads.
+import { initBoard } from "./board.js";
 const $ = (s) => document.querySelector(s);
 
-export function initSound({ LS, hint, frame }) {
+export function initSound({ LS, hint, frame, onLearn }) {
   const say = (t) => { hint.textContent = t; };
   const fxs = {
     master: LS.get("fx.master", 100), drive: LS.get("fx.drive", 0), mix: LS.get("fx.mix", 100),
     namOn: LS.get("fx.namOn", false), irOn: LS.get("fx.irOn", false),
     nam: LS.get("fx.nam", null), ir: LS.get("fx.ir", null), // library ids
+    board: LS.get("fx.board", { pre: [], post: [] }),     // the pedals (board.js)
   };
   const lib = { nam: [], ir: [] };
   const db = new Promise((ok, no) => {
@@ -68,6 +70,7 @@ export function initSound({ LS, hint, frame }) {
     $("#master").value = fxs.master; $("#masterval").value = fxs.master + "%";
     $("#drive").value = fxs.drive; $("#drive").nextElementSibling.value = (fxs.drive > 0 ? "+" : "") + fxs.drive + " dB";
     $("#mix").value = fxs.mix; $("#mix").nextElementSibling.value = fxs.mix + "%";
+    board?.render();
   }
 
   // the engine page gets fx.js once per load, then every settings change
@@ -86,13 +89,14 @@ export function initSound({ LS, hint, frame }) {
     }
     const nam = current("nam"), ir = current("ir");
     const state = { master: fxs.master / 100, drive: fxs.drive, mix: fxs.mix / 100,
-      namOn: !!(fxs.namOn && nam), irOn: !!(fxs.irOn && ir), namText: nam?.data || null, irData: ir?.data || null };
-    const key = JSON.stringify([state.master, state.drive, state.mix, state.namOn, state.irOn, nam?.id, ir?.id]);
+      namOn: !!(fxs.namOn && nam), irOn: !!(fxs.irOn && ir), namText: nam?.data || null, irData: ir?.data || null, board: fxs.board };
+    const key = JSON.stringify([state.master, state.drive, state.mix, state.namOn, state.irOn, nam?.id, ir?.id, fxs.board]);
     if (!force && sent?.w === w && sent.key === key) return;
     sent = { w, key };
     w.fwsynthFx.apply(state).then(() => {
       const st = w.fwsynthFx.status();
-      if (st.namError) say("Amp model didn't load: " + st.namError);
+      if (st.pedalError) say("A pedal didn't load: " + st.pedalError);
+      else if (st.namError) say("Amp model didn't load: " + st.namError);
       else if (st.irError) say("IR didn't load: " + st.irError);
     });
   }
@@ -211,6 +215,14 @@ export function initSound({ LS, hint, frame }) {
     keyState();
   } else $("#t3kkeybtn").hidden = true;
 
+  let board = null;
+  board = initBoard({
+    LS, say, onLearn,
+    get: () => JSON.parse(JSON.stringify(fxs.board)),
+    set: (b) => { fxs.board = b; LS.set("fx.board", b); apply(); },
+    chain: () => ({ amp: fxs.namOn && current("nam")?.name, cab: fxs.irOn && current("ir")?.name }),
+  });
+
   loadLib();
-  return { keyDialog, addFile, status: () => frame.contentWindow?.fwsynthFx?.status() };
+  return { board, keyDialog, addFile, status: () => frame.contentWindow?.fwsynthFx?.status() };
 }

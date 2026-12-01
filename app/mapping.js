@@ -105,8 +105,11 @@ export const MODES = {
     },
   },
 };
-export const targetLabel = (mode, ctl, id) =>
-  (MODES[mode].targets[isKnob(ctl) ? "knob" : "pad"].find((t) => t.id === id) || { label: "—" }).label;
+// targets that live outside a mode (the pedalboard's knobs and footswitches): the shell keeps
+// this list current; the MPK map can point any knob or pad at them in either mode
+export const extraTargets = { knob: [], pad: [] };
+export const targetsFor = (mode, ctl) => [...MODES[mode].targets[isKnob(ctl) ? "knob" : "pad"], ...extraTargets[isKnob(ctl) ? "knob" : "pad"]];
+export const targetLabel = (mode, ctl, id) => (targetsFor(mode, ctl).find((t) => t.id === id) || { label: "—" }).label;
 
 // ---------------------------------------------------------------- knob -> encoder clicks
 // An MPK knob is absolute (0..127, end stops); an FM-1 encoder is endless. The knob's movement

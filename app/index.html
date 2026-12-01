@@ -49,6 +49,7 @@
     <button class="del" title="remove this IR from your list">✕</button>
   </div>
   <a class="powered" href="https://www.tone3000.com" target="_blank" rel="noopener" title="NAM amp models and IRs from TONE3000">Powered by <img src="t3k/tone3000.svg" alt="TONE3000"></a>
+  <button id="pedalsbtn" class="pedalsbtn" aria-pressed="false" title="show or hide the pedalboard">PEDALS</button>
   <button id="t3kkeybtn" class="keybtn" title="the TONE3000 API key fwsynth uses to open their library">🔑 TONE3000 key</button>
   <input type="file" id="fxfile" hidden>
 </div>
@@ -66,6 +67,25 @@
     <footer><button type="button" class="clear">Remove key</button><span class="spacer"></span><button value="">Cancel</button><button type="button" class="save on">Save</button></footer>
   </form>
 </dialog>
+<!-- the pedalboard (board.js): pedals before the amp, the amp + cab, pedals after the cab -->
+<section id="board" hidden>
+  <div class="boardbar">
+    <b>Pedalboard</b>
+    <select id="boardsel" title="load a saved board"></select>
+    <input id="boardname" placeholder="name this board" spellcheck="false">
+    <button id="boardsave">Save</button>
+    <button id="boarddel" title="delete the selected saved board">Delete</button>
+    <button id="boardclear" title="take every pedal off the board">Clear</button>
+    <span class="tip">Drag pedals to reorder · drag a knob up/down (Shift: fine) · double-click resets · <b>right-click</b> a knob or footswitch to play it from the MPK</span>
+    <span class="credit">pedals by <a href="https://tonejs.github.io" target="_blank" rel="noopener">Tone.js</a></span>
+  </div>
+  <div class="floor">
+    <div class="lane" data-lane="pre"></div>
+    <div class="ampblock" title="the amp model and cab IR from the sound bar"><b>AMP</b><span id="bamp">off</span><b>CAB</b><span id="bcab">off</span></div>
+    <div class="lane" data-lane="post"></div>
+  </div>
+</section>
+<div id="pedalmenu" hidden></div>
 <dialog id="t3kpick">
   <form method="dialog">
     <header><img class="art" alt=""><div><b class="title"></b><div class="by"></div><div class="lic"></div></div></header>
