@@ -6,7 +6,7 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "build:fm1": "bash vendor/fm1-emu/web/build.sh && node scripts/prepare-fm1.mjs",
+    "build:fm1": "bash -c \"RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-gnu bash vendor/fm1-emu/web/build.sh\" && node scripts/prepare-fm1.mjs",
     "prepare:fm1": "node scripts/prepare-fm1.mjs",
     "build:dx7": "esbuild app/dx7/dx7.js --bundle --format=iife --outfile=app/dx7/bundle.js",
     "test": "node --test test/mapping.test.mjs"

@@ -31,7 +31,7 @@ async function load() {
 }
 addEventListener("message", (e) => {
   if (e.origin !== location.origin || !e.data) return;
-  if (e.data.source === "fm1-bridge" && e.data.type === "ready") status.textContent = "emulator ready — pick a firmware, then Start";
+  if (e.data.source === "fm1-bridge" && e.data.type === "ready") status.textContent = "";
   if (e.data.source === "dx7" && e.data.type === "status") status.textContent = e.data.text;
 });
 

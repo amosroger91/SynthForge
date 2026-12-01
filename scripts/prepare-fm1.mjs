@@ -13,7 +13,9 @@ if (!fs.existsSync(path.join(dist, "fm1_web.wasm"))) {
   console.error("no build in vendor/fm1-emu/web/dist: run  bash vendor/fm1-emu/web/build.sh  first");
   process.exit(1);
 }
-fs.rmSync(out, { recursive: true, force: true });
+// empty it rather than remove it: on Windows a folder a shell sits in can't be removed
+fs.mkdirSync(out, { recursive: true });
+for (const f of fs.readdirSync(out)) fs.rmSync(path.join(out, f), { recursive: true, force: true });
 fs.cpSync(dist, out, { recursive: true });
 
 const BRIDGE = `
@@ -29,7 +31,13 @@ addEventListener("message", (e) => {
 });
 window.parent.postMessage({ source: "fm1-bridge", type: "ready" }, "*");
 `;
-const CSS = `\n/* fwsynth: the shell has its own header */\nheader.site, footer.site { display: none !important; }\n`;
+// only the instrument: the shell has its own header, and it owns the MIDI input (on Windows one
+// program at a time can open it), so the page's own "Play from" box goes too
+const CSS = `
+/* fwsynth */
+header.site, footer.site, .hero, #release, .library, .guide, .box:has(#midiin) { display: none !important; }
+main { padding-top: 12px !important; }
+`;
 
 const mainJs = fs.readdirSync(out).find((f) => /^main(\.[\w-]+)?\.js$/.test(f));
 if (!mainJs) throw new Error("main.js not found in " + out);

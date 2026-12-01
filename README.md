@@ -28,6 +28,9 @@ The default MIDI numbers are the mk II's factory program 1. In that program knob
 CC 1. If you use a different program, or want to separate them, click **Learn controls**, click a knob or pad in the
 drawing, and move it on the MPK.
 
+Firmwares listen on different MIDI channels: M-VAVE's stock firmware listens on 2, and Felucca's parts on 1–4. Set **Ch**
+in the header to the one you need.
+
 Only fwsynth should have the MPK open. On Windows a MIDI input can be used by one program at a time.
 
 ## Run
@@ -35,7 +38,8 @@ Only fwsynth should have the MPK open. On Windows a MIDI input can be used by on
 ```
 npm install
 npm run build:dx7
-npm run build:fm1     # Rust + the wasm32-unknown-unknown target; builds vendor/fm1-emu and copies it to app/fm1
+rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal --target wasm32-unknown-unknown
+npm run build:fm1     # builds vendor/fm1-emu to WebAssembly and copies it to app/fm1 with the bridge
 npm start
 ```
 
