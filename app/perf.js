@@ -188,5 +188,12 @@ export function initPerf({ LS, say, capture, restore, toggles }) {
   document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && live) setLive(false); });
 
   render();
-  return { step, load, toggleLive: () => setLive(!live), refresh: paintLiveToggles, list: () => presets, current: () => current };
+  // save what plays now as a preset (the assistant): a new one, or over the one with that name
+  function saveAs(name) {
+    let p = presets.find((x) => x.name.toLowerCase() === String(name).toLowerCase());
+    if (p) p.data = capture(); else { p = { id: uid(), name: String(name), data: capture() }; presets.push(p); }
+    current = p.id; save(); render(); say(`Preset “${p.name}” saved.`);
+    return p;
+  }
+  return { step, load, saveAs, toggleLive: () => setLive(!live), refresh: paintLiveToggles, list: () => presets, current: () => current };
 }

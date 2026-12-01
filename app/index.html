@@ -18,6 +18,7 @@
   <span class="spacer"></span>
   <label class="master" title="SynthForge's overall volume, up to 150 %">Master <input type="range" id="master" min="0" max="150" step="1" value="100"><output id="masterval">100%</output></label>
   <button id="pedalsbtn" class="pedalsbtn" aria-pressed="false" title="open the pedalboard">PEDALS</button>
+  <button id="agentbtn" class="agentbtn" aria-pressed="false" title="ask about anything in SynthForge, or tell it what to do">✦ Assistant</button>
   <button id="panicbtn" title="release every note and sustain pedal">Notes off</button>
   <button id="settingsbtn">Setup</button>
   <button id="livebtn" class="livebtn" title="full screen, big controls, one tap per preset (Esc leaves)">LIVE</button>
@@ -162,6 +163,22 @@
       <div id="lcdnote">starting…</div>
     </div>
   </aside>
+<!-- the assistant (agent/chat.js): ask what anything is, or tell it what to do -->
+<aside id="agent" hidden aria-label="Assistant">
+  <header class="aghead">
+    <b>✦ Assistant</b>
+    <button id="agmodel" class="agmodel" type="button" title="change the model">…</button>
+    <span class="spacer"></span>
+    <button id="agnew" type="button" title="start a new conversation">New</button>
+    <button id="agclose" type="button" title="close the assistant">✕</button>
+  </header>
+  <div id="agsettings" hidden></div>
+  <div id="aglog" aria-live="polite"></div>
+  <form id="agform">
+    <textarea id="aginput" rows="2" placeholder="Ask what something is, or tell me what to do: “add a big hall reverb”" spellcheck="true"></textarea>
+    <button id="agsend" type="submit">Send</button>
+  </form>
+</aside>
 </div>
 <div id="pedalmenu" hidden></div>
 <dialog id="t3kpick">

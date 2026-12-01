@@ -31,6 +31,7 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "agent/**/*",
       "tone3000.json",
       "package.json",
       "app/**/*",
@@ -58,6 +59,10 @@
       {
         "from": "installer/install-cable.ps1",
         "to": "install-cable.ps1"
+      },
+      {
+        "from": "mcp",
+        "to": "mcp"
       }
     ],
     "win": {
@@ -83,6 +88,7 @@
     }
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
     "tone": "^15.1.22"
   }
 }

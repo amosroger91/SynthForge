@@ -93,7 +93,10 @@ function restore(state) {
     applyAll(); mix(); render();
   }
 }
-window.fwsynthDx7 = { snapshot, restore };
+// the banks and their patches by name, and picking one (for the assistant)
+const list = () => banks.map((b, i) => ({ bank: i, name: b.name, presets: b.presets.map((p) => p.name.trim()) }));
+const pick = (b, p) => { choose(Math.min(Math.max(0, b | 0), banks.length - 1), p | 0); return snapshot(); };
+window.fwsynthDx7 = { snapshot, restore, list, pick };
 function setParam(name, v) {
   const o = params.operators[op];
   if (name.startsWith("op.")) {

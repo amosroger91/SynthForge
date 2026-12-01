@@ -5,6 +5,7 @@ const { execFile } = require("node:child_process");
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
+const agent = require("./agent/agent-main.cjs");
 
 const ROOT = path.join(__dirname, "app");
 const PORT = process.env.FWSYNTH_TEST ? 0 : 47831;
@@ -18,6 +19,7 @@ const TYPES = {
 function serve() {
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
+    if (await agent.serveBridge(req, res, url)) return; // the MCP bridge (token-guarded)
     if (url.pathname === "/tone3000/callback") {
       const r = await t3kCallback(url.searchParams);
       const msg = r.ok ? "Got it: back to SynthForge, your tone is loading." : r.error === "cancelled" ? "Cancelled. You can close this tab." : "That didn't work: " + r.error;
@@ -186,6 +188,8 @@ async function single() {
 
 Promise.all([single(), app.whenReady()]).then(async () => {
   const port = await serve();
+  agent.init();
+  agent.endpoint(port);
   const allow = new Set(["midi", "midiSysex"]);
   // "media": audio inputs only, for the aux input (a guitar or any instrument on an audio
   // interface); never the camera

@@ -15,6 +15,7 @@ import { initPerf } from "./perf.js";
 import { initOffline } from "./offline.js";
 import { HeldNotes } from "./notes.js";
 import { initSections, summary, isOpen } from "./sections.js";
+import { initAgent } from "./agent/chat.js";
 import { guessFromAbout, countSounding, learn as learnVoices, badge, limitOf, markMono } from "./voices.js";
 
 const $ = (s) => document.querySelector(s);
@@ -862,6 +863,20 @@ const liveToggles = () => {
 };
 perf = initPerf({ LS, say: (t) => { hint.textContent = t; }, capture, restore, toggles: liveToggles });
 initOffline({ say: (t) => { hint.textContent = t; } });
+// the assistant: the app's tools for any model (in the panel) and for MCP clients
+initAgent({
+  sound, perf, frame, run, handle, allNotesOff,
+  mode: () => mode,
+  setMode: (m) => setMode(m),
+  say: (t) => { hint.textContent = t; },
+  menu: () => [...menuEl.querySelectorAll(".mi")].map((mi) => ({ id: mi.dataset.t, label: mi.querySelector(".l")?.textContent || mi.dataset.t,
+    type: mi.classList.contains("knob") ? "knob" : "button", binding: mi.querySelector(".b")?.textContent || "", group: mi.closest(".grp")?.querySelector("h4")?.textContent || "" })),
+  refresh: async () => {
+    const b = $("#refreshfw"); b.click();
+    for (let i = 0; i < 300 && !b.disabled; i++) await new Promise((r) => setTimeout(r, 20)); // (it disables itself while restarting)
+    while (b.disabled) await new Promise((r) => setTimeout(r, 100));
+  },
+});
 
 syncPedalTargets();
 renderKeys();

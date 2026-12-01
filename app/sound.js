@@ -339,5 +339,7 @@ export function initSound({ LS, hint, frame, onLearn, source }) {
   loadLib();
   return { board, keyDialog, addFile, control, targets, pedalOn, setLevel, snapshot, restore, toggleSlot, setAuxOn, state,
     set onChange(f) { onChange = f; },
-    status: () => frame.contentWindow?.fwsynthFx?.status() };
+    status: () => frame.contentWindow?.fwsynthFx?.status(),
+    // the amp models and IRs in the library (for the assistant)
+    library: () => Object.fromEntries(["nam", "ir"].map((k) => [k, lib[k].map((t) => ({ id: t.id, name: t.name, by: t.meta?.user || null, from: t.meta ? "TONE3000" : t.file || null }))])) };
 }
