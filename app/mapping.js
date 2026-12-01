@@ -1,70 +1,17 @@
-// The translation layer: an Akai MPK Mini's MIDI -> its physical controls (the "profile") ->
-// what each control does in the current mode (the "mode map"). Pure: no DOM, no Web MIDI, so
-// node's test runner covers it (test/mapping.test.mjs).
+// The translation layer, for any MIDI controller: every thing SynthForge can do is a target (an
+// FM-1 button, a DX7 parameter, a pedal's knob, the next performance preset...), and each target
+// can be bound to one MIDI message: a CC, a note or a program change on a channel. Bindings are
+// learned from whatever the controller sends. Pure: no DOM, no Web MIDI, so node's test runner
+// covers it (test/mapping.test.mjs).
+//
+// A target is a knob (takes a CC's 0..127) or a button (pressed and released: a note, a CC that
+// goes high and low, or a program change, which presses and lets go).
 
-// ---------------------------------------------------------------- the MPK Mini's controls
-// Pads are numbered as printed: 1-4 the bottom row, 5-8 the top. Bank A and B are the same pads
-// with the PAD BANK button.
-export const KNOBS = ["K1", "K2", "K3", "K4", "K5", "K6", "K7", "K8"];
-export const PADS = [..."12345678"].map((n) => "A" + n).concat([..."12345678"].map((n) => "B" + n));
-export const CONTROLS = [...KNOBS, ...PADS];
-export const isKnob = (c) => c[0] === "K";
-
-// The MPK Mini mk II's factory program 1: knobs CC 1-8 on channel 1, pads notes 36-43 (bank A)
-// and 44-51 (bank B) on channel 10, keys on channel 1, joystick X = pitch bend, Y = CC 1,
-// SUSTAIN = CC 64. (Knob 1 and the joystick's Y share CC 1 in that program: re-learn knob 1
-// after giving it another CC in Akai's editor.) Any control can be re-learned in the app.
-export function defaultProfile() {
-  const p = {};
-  KNOBS.forEach((k, i) => (p[k] = { kind: "cc", ch: 0, num: 1 + i }));
-  PADS.forEach((k, i) => (p[k] = { kind: "note", ch: 9, num: 36 + i }));
-  return p;
-}
-
-// What a MIDI message is on the controller: { ctl, value } for a profiled knob (value 0..127),
-// { ctl, down } for a profiled pad, or null (keys, bend, sustain... go through as MIDI).
-export function matchControl(profile, bytes) {
-  const [st, d1 = 0, d2 = 0] = bytes;
-  if (st < 0x80 || st >= 0xf0) return null;
-  const type = st & 0xf0, ch = st & 0x0f;
-  for (const ctl of CONTROLS) {
-    const b = profile[ctl];
-    if (!b || b.ch !== ch) continue;
-    if (b.kind === "cc" && type === 0xb0 && b.num === d1)
-      return isKnob(ctl) ? { ctl, value: d2 } : { ctl, down: d2 > 0 };
-    if (b.kind === "note" && (type === 0x90 || type === 0x80) && b.num === d1)
-      return isKnob(ctl) ? null : { ctl, down: type === 0x90 && d2 > 0 };
-    if (b.kind === "pc" && type === 0xc0 && b.num === d1) return isKnob(ctl) ? null : { ctl, down: true, momentary: true };
-  }
-  return null;
-}
-
-// Learning: the binding a message would give a control, or null if it can't be one.
-export function bindingFrom(bytes, ctl) {
-  const [st, d1] = bytes;
-  const type = st & 0xf0, ch = st & 0x0f;
-  if (type === 0xb0) return { kind: "cc", ch, num: d1 };
-  if (isKnob(ctl)) return null;
-  if (type === 0x90 && bytes[2] > 0) return { kind: "note", ch, num: d1 };
-  if (type === 0xc0) return { kind: "pc", ch, num: d1 };
-  return null;
-}
-
-// ---------------------------------------------------------------- modes and their targets
-// A knob target is absolute (0..127 -> the whole range) or relative (an encoder: the knob's
-// movement becomes clicks). A pad target is held (down/up) or a one-shot on press.
+// ---------------------------------------------------------------- the targets
 const FM1_BUTTONS = ["OCT-", "OCT+", "FX", "SCL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC"];
 // fm1-emu's panel encoder order (its panel::ENCS): turn(i, clicks) takes these indices
 export const FM1_ENCODERS = ["SELECT", "PRESETS", "ALGORITHM", "KNOB1", "KNOB2", "KNOB3", "KNOB4"];
-
-const fm1Targets = { knob: [{ id: "none", label: "—" }], pad: [{ id: "none", label: "—" }] };
-FM1_ENCODERS.forEach((n, i) => fm1Targets.knob.push({ id: "enc:" + i, label: n }));
-fm1Targets.knob.push({ id: "pot", label: "MASTER" });
-FM1_BUTTONS.forEach((n, i) => fm1Targets.pad.push({ id: "btn:" + i, label: n }));
-FM1_ENCODERS.forEach((n, i) => {
-  fm1Targets.pad.push({ id: `step:${i}:-1`, label: n + " −" });
-  fm1Targets.pad.push({ id: `step:${i}:1`, label: n + " +" });
-});
+export { FM1_BUTTONS };
 
 const DX7_PARAMS = [
   ["op.volume", "Op level", 0, 99], ["op.freqCoarse", "Op coarse", 0, 31], ["op.freqFine", "Op fine", 0, 99],
@@ -76,45 +23,142 @@ const DX7_PARAMS = [
   ["volume", "Volume", 0, 100],
 ];
 export const DX7_RANGES = Object.fromEntries(DX7_PARAMS.map(([id, , lo, hi]) => [id, [lo, hi]]));
-const dx7Targets = { knob: [{ id: "none", label: "—" }], pad: [{ id: "none", label: "—" }] };
-DX7_PARAMS.forEach(([id, label]) => dx7Targets.knob.push({ id: "p:" + id, label }));
-for (let i = 1; i <= 6; i++) dx7Targets.pad.push({ id: "sel:" + i, label: "Edit OP" + i });
-for (let i = 1; i <= 6; i++) dx7Targets.pad.push({ id: "mute:" + i, label: "Mute OP" + i });
-dx7Targets.pad.push({ id: "preset:-1", label: "Preset −" }, { id: "preset:1", label: "Preset +" },
-  { id: "bank:-1", label: "Bank −" }, { id: "bank:1", label: "Bank +" },
-  { id: "panic", label: "Notes off" }, { id: "revert", label: "Revert" });
 
-export const MODES = {
-  fm1: {
-    name: "Community",
-    targets: fm1Targets,
-    defaults: {
-      K1: "enc:3", K2: "enc:4", K3: "enc:5", K4: "enc:6", K5: "enc:0", K6: "enc:2", K7: "enc:1", K8: "pot",
-      A1: "btn:4", A2: "btn:5", A3: "btn:2", A4: "btn:3", A5: "btn:6", A6: "btn:7", A7: "btn:10", A8: "btn:11",
-      B1: "btn:0", B2: "btn:1", B3: "btn:8", B4: "btn:9", B5: "btn:12", B6: "btn:13", B7: "step:0:-1", B8: "step:0:1",
-    },
-  },
-  dx7: {
-    name: "DX7",
-    targets: dx7Targets,
-    defaults: {
-      K1: "p:op.volume", K2: "p:op.freqCoarse", K3: "p:op.freqFine", K4: "p:op.detune",
-      K5: "p:op.rate0", K6: "p:op.rate3", K7: "p:feedback", K8: "p:algorithm",
-      A1: "sel:1", A2: "sel:2", A3: "sel:3", A4: "sel:4", A5: "sel:5", A6: "sel:6", A7: "preset:-1", A8: "preset:1",
-      B1: "mute:1", B2: "mute:2", B3: "mute:3", B4: "mute:4", B5: "mute:5", B6: "mute:6", B7: "panic", B8: "revert",
-    },
-  },
+const K = (id, label) => ({ id, label, type: "knob" }), B = (id, label) => ({ id, label, type: "button" });
+const MODE_GROUPS = {
+  fm1: [
+    { name: "Buttons", items: FM1_BUTTONS.map((n, i) => B("btn:" + i, n)) },
+    { name: "Encoders", items: [...FM1_ENCODERS.map((n, i) => K("enc:" + i, n)), K("pot", "MASTER")] },
+    { name: "Encoder steps", items: FM1_ENCODERS.flatMap((n, i) => [B(`step:${i}:-1`, n + " −"), B(`step:${i}:1`, n + " +")]) },
+  ],
+  dx7: [
+    { name: "Parameters", items: DX7_PARAMS.map(([id, label]) => K("p:" + id, label)) },
+    { name: "Operators", items: [1, 2, 3, 4, 5, 6].flatMap((i) => [B("sel:" + i, "Edit OP" + i), B("mute:" + i, "Mute OP" + i)]) },
+    { name: "Patches", items: [B("preset:-1", "Preset −"), B("preset:1", "Preset +"), B("bank:-1", "Bank −"), B("bank:1", "Bank +"), B("panic", "Notes off"), B("revert", "Revert")] },
+  ],
 };
-// targets that live outside a mode (the pedalboard's knobs and footswitches): the shell keeps
-// this list current; the MPK map can point any knob or pad at them in either mode
-export const extraTargets = { knob: [], pad: [] };
-export const targetsFor = (mode, ctl) => [...MODES[mode].targets[isKnob(ctl) ? "knob" : "pad"], ...extraTargets[isKnob(ctl) ? "knob" : "pad"]];
-export const targetLabel = (mode, ctl, id) => (targetsFor(mode, ctl).find((t) => t.id === id) || { label: "—" }).label;
+export const MODES = { fm1: { name: "Community" }, dx7: { name: "DX7" } };
+
+// targets that work in every mode ("g:" the app, "pb:" the pedalboard's knobs and footswitches)
+export const GLOBAL_GROUP = {
+  name: "Performance",
+  items: [B("g:perf:-1", "Previous preset"), B("g:perf:1", "Next preset"), B("g:live", "Live mode"),
+    K("g:master", "Master volume"), B("g:amp", "Amp on/off"), B("g:cab", "Cab on/off"), K("g:drive", "Amp drive"), K("g:mix", "Cab mix"),
+    B("g:aux", "Aux input on/off")],
+};
+
+// every group for a mode: its own, the app's, and the pedals (pedals = { knob: [...], pad: [...] })
+export function targetGroups(mode, pedals = { knob: [], pad: [] }) {
+  const g = [...MODE_GROUPS[mode], GLOBAL_GROUP];
+  const items = [...pedals.pad.map((t) => B(t.id, t.label)), ...pedals.knob.map((t) => K(t.id, t.label))];
+  if (items.length) g.push({ name: "Pedals", items });
+  return g;
+}
+export const typeOf = (id) => (/^(enc:|pot$|p:|g:(master|drive|mix)$)/.test(id) || (id.startsWith("pb:") && !id.endsWith(":on")) ? "knob" : "button");
+// where a target's binding is kept: the mode's own targets per mode, the rest for every mode
+export const scopeOf = (id, mode) => (id.startsWith("g:") || id.startsWith("pb:") ? "all" : mode);
+
+// ---------------------------------------------------------------- bindings
+export const keyOf = (b) => (b ? `${b.kind}:${b.ch}:${b.num}` : "");
+export function bindText(b) {
+  if (!b) return "unassigned";
+  const what = b.kind === "cc" ? `CC ${b.num}` : b.kind === "note" ? `note ${noteLabel(b.num)}` : `PC ${b.num + 1}`;
+  return `${what} · ch ${b.ch + 1}`;
+}
+const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+export const noteLabel = (n) => `${NAMES[n % 12]}${Math.floor(n / 12) - 1} (${n})`;
+
+// what a raw message is, for the "last input" readout
+export function describe(bytes) {
+  const [st, d1 = 0, d2 = 0] = bytes, type = st & 0xf0, ch = (st & 15) + 1;
+  if (type === 0x90 && d2 > 0) return `note ${noteLabel(d1)} on · ch ${ch}`;
+  if (type === 0x80 || type === 0x90) return `note ${noteLabel(d1)} off · ch ${ch}`;
+  if (type === 0xb0) return `CC ${d1} = ${d2} · ch ${ch}`;
+  if (type === 0xc0) return `program ${d1 + 1} · ch ${ch}`;
+  if (type === 0xe0) return `pitch bend · ch ${ch}`;
+  if (type === 0xd0 || type === 0xa0) return `pressure · ch ${ch}`;
+  return "";
+}
+
+// The binding a message gives a target while learning, or null if it can't be one: a knob takes
+// a CC; a button a CC, a note-on or a program change.
+export function bindingFrom(bytes, type) {
+  const [st, d1, d2 = 0] = bytes;
+  const t = st & 0xf0, ch = st & 0x0f;
+  if (st < 0x80 || st >= 0xf0) return null;
+  if (t === 0xb0) return { kind: "cc", ch, num: d1 };
+  if (type === "knob") return null;
+  if (t === 0x90 && d2 > 0) return { kind: "note", ch, num: d1 };
+  if (t === 0xc0) return { kind: "pc", ch, num: d1 };
+  return null;
+}
+
+// A message from controller `dev` -> { target, value } for a knob, { target, down, momentary } for
+// a button, or null. `lists` are binding tables ({ target: binding }) in priority order; a binding
+// learned from one controller (b.dev) answers only that controller.
+export function match(lists, bytes, dev) {
+  const [st, d1 = 0, d2 = 0] = bytes;
+  if (st < 0x80 || st >= 0xf0) return null;
+  const t = st & 0xf0, ch = st & 0x0f;
+  const kind = t === 0xb0 ? "cc" : t === 0x90 || t === 0x80 ? "note" : t === 0xc0 ? "pc" : null;
+  if (!kind) return null;
+  const key = `${kind}:${ch}:${d1}`;
+  for (const list of lists)
+    for (const [target, b] of Object.entries(list)) {
+      if (keyOf(b) !== key || (b.dev && dev && b.dev !== dev)) continue; // (learned on one controller: only that one)
+      if (typeOf(target) === "knob") return kind === "cc" ? { target, value: d2 } : null;
+      if (kind === "cc") return { target, down: d2 >= 64 };
+      if (kind === "pc") return { target, down: true, momentary: true };
+      return { target, down: t === 0x90 && d2 > 0 };
+    }
+  return null;
+}
+
+// Bind `target` to `b` in `tables` (every scope's table): one message, one target.
+export function assign(tables, target, scope, b) {
+  const k = keyOf(b);
+  for (const tbl of Object.values(tables)) for (const [t, x] of Object.entries(tbl)) if (k && keyOf(x) === k && (!x.dev || !b.dev || x.dev === b.dev)) delete tbl[t];
+  if (b) tables[scope][target] = b; else delete tables[scope][target];
+}
+
+// ---------------------------------------------------------------- the starting bindings
+// Out of the box: an Akai MPK Mini's factory program (knobs CC 1-8 on ch 1, pads notes 36-51 on
+// ch 10, bank A then B), since that's a common little controller. Every other controller learns.
+const MPK_KNOBS = (n) => ({ kind: "cc", ch: 0, num: n });
+const MPK_PAD = (i) => ({ kind: "note", ch: 9, num: 36 + i });
+const STARTING = {
+  fm1: ["enc:3", "enc:4", "enc:5", "enc:6", "enc:0", "enc:2", "enc:1", "pot",
+    "btn:4", "btn:5", "btn:2", "btn:3", "btn:6", "btn:7", "btn:10", "btn:11",
+    "btn:0", "btn:1", "btn:8", "btn:9", "btn:12", "btn:13", "step:0:-1", "step:0:1"],
+  dx7: ["p:op.volume", "p:op.freqCoarse", "p:op.freqFine", "p:op.detune", "p:op.rate0", "p:op.rate3", "p:feedback", "p:algorithm",
+    "sel:1", "sel:2", "sel:3", "sel:4", "sel:5", "sel:6", "preset:-1", "preset:1",
+    "mute:1", "mute:2", "mute:3", "mute:4", "mute:5", "mute:6", "panic", "revert"],
+};
+export function startingBinds(mode) {
+  const out = {};
+  STARTING[mode].forEach((t, i) => (out[t] = i < 8 ? MPK_KNOBS(1 + i) : MPK_PAD(i - 8)));
+  return out;
+}
+// settings from before (an MPK "profile" of K1..K8/A1..B8 and a per-mode map onto targets)
+export function migrate(mode, profile, map) {
+  const out = startingBinds(mode);
+  if (!profile && !map) return out;
+  const ctls = [...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => "K" + n), ..."AB".split("").flatMap((b) => [1, 2, 3, 4, 5, 6, 7, 8].map((n) => b + n))];
+  const res = {};
+  // what was changed first, so a target the defaults also used keeps the changed control
+  const order = ctls.map((c, i) => [c, i]).sort(([a], [b]) => (map?.[b] || profile?.[b] ? 1 : 0) - (map?.[a] || profile?.[a] ? 1 : 0));
+  for (const [c, i] of order) {
+    const target = map?.[c] ?? STARTING[mode][i];
+    const b = profile?.[c] ?? (i < 8 ? MPK_KNOBS(1 + i) : MPK_PAD(i - 8));
+    if (target && target !== "none" && b && !res[target]) res[target] = b;
+  }
+  return res;
+}
 
 // ---------------------------------------------------------------- knob -> encoder clicks
-// An MPK knob is absolute (0..127, end stops); an FM-1 encoder is endless. The knob's movement
-// becomes clicks: `step` CC values per click. The first value after start (or after another
-// knob took over) only sets the reference.
+// A knob is absolute (0..127, end stops); an FM-1 encoder is endless. The knob's movement becomes
+// clicks: `step` CC values per click. The first value after start (or after another knob took
+// over) only sets the reference.
 export class Relative {
   constructor(step = 2) { this.step = step; this.last = new Map(); this.acc = new Map(); }
   clicks(ctl, value) {

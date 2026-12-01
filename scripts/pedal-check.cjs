@@ -1,5 +1,5 @@
 // Pedalboard check (DX7 mode): pedals change the sound where they sit, bypass restores it, the
-// order follows drags, and a right-click hands a knob / footswitch to the MPK.
+// order follows drags, and a right-click hands a knob / footswitch to a controller.
 //   npx electron scripts/pedal-check.cjs        (saves pedal-check.png with the board open)
 process.env.FWSYNTH_TEST = "1";
 const { app } = require("electron");
@@ -43,19 +43,19 @@ app.on("browser-window-created", (_e, win) => win.webContents.once("did-finish-l
     console.log("overdrive bypassed: ", JSON.stringify(await level()), "· led on:", await js(`document.querySelector('.pedal[data-id="${ids[0]}"]').classList.contains("on")`));
     await js(`document.querySelector('.pedal[data-id="${ids[1]}"] .foot').click()`); await sleep(500);
     console.log("both bypassed:      ", JSON.stringify(await level()));
-    // MPK: right-click the delay's Repeats knob, turn K3; right-click its footswitch, hit pad A1
+    // a controller: right-click the delay's Repeats knob, turn K3; right-click its footswitch, hit pad A1
     await js(`document.querySelector('.pedal[data-id="${ids[1]}"] .pk[data-k="feedback"]').dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }))`);
     console.log("learn prompt:", await js(`document.querySelector("#hint").textContent`));
     await js(`fwsynth.handle([0xb0, 3, 64])`); await sleep(200);
-    console.log("after K3:", await js(`document.querySelector("#hint").textContent`), "· map K3 =", await js(`fwsynth.maps().K3`));
+    console.log("after K3:", await js(`document.querySelector("#hint").textContent`), "· bound:", await js(`JSON.stringify(fwsynth.binds().all["pb:${ids[1]}:feedback"])`));
     await js(`fwsynth.handle([0xb0, 3, 127])`); await sleep(300);
     console.log("K3 at max -> Repeats:", await js(`document.querySelector('.pedal[data-id="${ids[1]}"] .pk[data-k="feedback"] .val').textContent`));
     await js(`document.querySelector('.pedal[data-id="${ids[1]}"] .foot').dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }))`);
     await js(`fwsynth.handle([0x99, 36, 100])`); await sleep(200);
-    console.log("pad A1 learned:", await js(`fwsynth.maps().A1`), "·", await js(`document.querySelector("#hint").textContent`));
+    console.log("pad learned:", await js(`JSON.stringify(fwsynth.binds().all["pb:${ids[1]}:on"])`), "·", await js(`document.querySelector("#hint").textContent`));
     await js(`fwsynth.handle([0x89, 36, 0]); fwsynth.handle([0x99, 36, 100]); fwsynth.handle([0x89, 36, 0])`); await sleep(400);
     console.log("pad A1 hit -> delay on:", await js(`document.querySelector('.pedal[data-id="${ids[1]}"]').classList.contains("on")`), JSON.stringify((await status()).pedals));
-    console.log("editor label for A1:", await js(`(() => { document.querySelector("#edit").click(); const l = [...document.querySelectorAll("#edgrid label")].find((l) => /Pad 1 · bank A/.test(l.textContent)); const t = l.querySelector("select").selectedOptions[0].text; document.querySelector("#edit").click(); return t; })()`));
+    console.log("menu item:", await js(`document.querySelector('.mi[data-t="pb:${ids[1]}:on"]')?.textContent`));
     // reorder: move the delay before the amp, ahead of the overdrive
     await js(`(() => { const dt = new DataTransfer(); const src = document.querySelector('.pedal[data-id="${ids[1]}"]'), dst = document.querySelector('.pedal[data-id="${ids[0]}"]');
       src.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt })); dst.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));

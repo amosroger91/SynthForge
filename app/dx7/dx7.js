@@ -15,7 +15,8 @@ const LS = {
 };
 
 // ---------------------------------------------------------------- audio
-const ctx = new AudioContext({ latencyHint: "interactive" });
+// the audio buffer the app's Latency setting picked (shared with the FM-1 page: "fm1.latency")
+const ctx = new AudioContext({ latencyHint: (() => { try { return ["interactive", "balanced", "playback"].find((w) => w === localStorage.getItem("fm1.latency")) || "interactive"; } catch { return "interactive"; } })() });
 config.sampleRate = ctx.sampleRate;
 const synth = new Synth(FMVoice, 16);
 const master = ctx.createGain();
@@ -119,6 +120,7 @@ addEventListener("message", (e) => {
   if (m.type === "midi") synth.processMidiEvent({ data: m.bytes });
   else if (m.type === "param" && DX7_RANGES[m.name]) setParam(m.name, scale(m.value, DX7_RANGES[m.name]));
   else if (m.type === "action") action(m.name);
+  else if (m.type === "choose") choose(Math.min(Math.max(0, m.bank | 0), banks.length - 1), m.preset | 0); // a performance preset
 });
 
 // ---------------------------------------------------------------- page
@@ -183,7 +185,7 @@ function render() {
     return card;
   }));
   window.parent.postMessage({ source: "dx7", type: "status",
-    text: `${banks[bank].name} · ${params.name.trim()} · ALG ${params.algorithm} · editing OP${op + 1}` }, location.origin);
+    text: `${banks[bank].name} · ${params.name.trim()} · ALG ${params.algorithm} · editing OP${op + 1}`, bank, preset, bankName: banks[bank].name }, location.origin);
 }
 
 $("#bank").addEventListener("change", (e) => choose(Number(e.target.value), preset));

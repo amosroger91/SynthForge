@@ -1,7 +1,7 @@
-fwsynth
-=======
+SynthForge
+==========
 
-fwsynth plays the M-VAVE FM-1 community firmwares and a DX7 from an Akai MPK Mini.
+SynthForge plays the M-VAVE FM-1 community firmwares and a DX7 from any MIDI controller.
 
 
 Included software
@@ -9,15 +9,15 @@ Included software
 
 VB-CABLE Virtual Audio Device, by VB-Audio Software (Vincent Burel)
   Donationware. https://vb-audio.com/Cable/  ·  www.vb-cable.com
-  fwsynth installs VB-CABLE so other programs can record it: fwsynth plays into
+  SynthForge installs VB-CABLE so other programs can record it: SynthForge plays into
   "CABLE Input", and Audacity, a DAW or OBS records from "CABLE Output".
   VB-CABLE is VB-Audio's software, shipped unchanged. If it is useful to you,
   please support VB-Audio with a donation: https://vb-audio.com/Cable/
   If VB-CABLE is already installed, setup leaves it as it is. Uninstalling
-  fwsynth leaves VB-CABLE installed. Remove it with VB-Audio's own setup.
+  SynthForge leaves VB-CABLE installed. Remove it with VB-Audio's own setup.
 
 The Firmware Hub (thefirmwarehub.com), run by Sven Trogus (zvenson, Designburg).
-  Lists and mirrors the M-VAVE FM-1 community firmwares that fwsynth's Community mode
+  Lists and mirrors the M-VAVE FM-1 community firmwares that SynthForge's Community mode
   plays. The hub is free; support it: https://paypal.me/zvenson
 
 fm1-emu, by Joakim Eriksson. MIT License.
@@ -35,13 +35,13 @@ Tone.js, by Yotam Mann and contributors. MIT License.
   https://tonejs.github.io  ·  the pedalboard's effects.
 
 TONE3000 (www.tone3000.com): the library of amp models and IRs behind Browse. Each
-  tone belongs to its creator under the licence shown with it in fwsynth.
+  tone belongs to its creator under the licence shown with it in SynthForge.
 
 Firmwares are downloaded from their authors when you pick them, and each keeps
 its own license (shown in the app beside the firmware).
 
 
-fwsynth
+SynthForge
 -------
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR

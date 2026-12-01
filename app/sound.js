@@ -1,4 +1,6 @@
-// The sound after the synth: amp (NAM model) -> cab/room (IR) -> master volume (0-150 %).
+// The sound after the synth, and after the aux input (a guitar or any instrument on an audio
+// input): each has its own chain of pedals -> amp (NAM model) -> cab/room (IR) -> pedals, summed
+// into the master volume (0-150 %). The sound bar and the pedalboard edit one chain at a time.
 // Your amp models and IRs live in a library in this app (IndexedDB): from a file, or from
 // TONE3000 (picked in their own browser, downloaded when you pick it, shown with its creator,
 // licence and art as TONE3000 asks). The chain itself runs in the engine page (fx/fx.js); this
@@ -8,12 +10,19 @@ const $ = (s) => document.querySelector(s);
 
 export function initSound({ LS, hint, frame, onLearn }) {
   const say = (t) => { hint.textContent = t; };
-  const fxs = {
-    master: LS.get("fx.master", 100), drive: LS.get("fx.drive", 0), mix: LS.get("fx.mix", 100),
-    namOn: LS.get("fx.namOn", false), irOn: LS.get("fx.irOn", false),
-    nam: LS.get("fx.nam", null), ir: LS.get("fx.ir", null), // library ids
-    board: LS.get("fx.board", { pre: [], post: [] }),     // the pedals (board.js)
+  const chainOf = (o = {}) => ({ drive: o.drive ?? 0, mix: o.mix ?? 100, namOn: !!o.namOn, irOn: !!o.irOn,
+    nam: o.nam ?? null, ir: o.ir ?? null, board: o.board || { pre: [], post: [] } }); // library ids; the pedals (board.js)
+  const old = LS.get("sound", null);
+  // (before the aux input there was one chain, kept as fx.*)
+  const fxs = old ? { ...old, chains: { synth: chainOf(old.chains?.synth), aux: chainOf(old.chains?.aux) } } : {
+    master: LS.get("fx.master", 100), edit: "synth",
+    chains: { synth: chainOf({ drive: LS.get("fx.drive", 0), mix: LS.get("fx.mix", 100), namOn: LS.get("fx.namOn", false), irOn: LS.get("fx.irOn", false),
+      nam: LS.get("fx.nam", null), ir: LS.get("fx.ir", null), board: LS.get("fx.board", null) }), aux: chainOf() },
   };
+  fxs.aux = { on: false, device: null, gain: 0, synthOn: true, ...(fxs.aux || {}) };
+  fxs.edit = fxs.edit === "aux" ? "aux" : "synth";
+  let over = null;                                         // a chain other than the one on screen, for a moment (pedal control)
+  const ch = () => fxs.chains[over || fxs.edit];
   const lib = { nam: [], ir: [] };
   const db = new Promise((ok, no) => {
     const r = indexedDB.open("fwsynth", 1);
@@ -22,8 +31,8 @@ export function initSound({ LS, hint, frame, onLearn }) {
   });
   const store = async (mode) => (await db).transaction("tones", mode).objectStore("tones");
   const req = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
-  const saveFx = () => { for (const k of Object.keys(fxs)) LS.set("fx." + k, fxs[k]); };
-  const current = (kind) => lib[kind].find((t) => t.id === fxs[kind]) || null;
+  const saveFx = () => LS.set("sound", fxs);
+  const current = (kind, c = ch()) => lib[kind].find((t) => t.id === c[kind]) || null;
 
   async function loadLib() {
     const all = await req((await store("readonly")).getAll());
@@ -34,14 +43,16 @@ export function initSound({ LS, hint, frame, onLearn }) {
   async function addTone(t) {
     t.added = Date.now();
     await req((await store("readwrite")).put(t));
-    fxs[t.kind] = t.id; fxs[t.kind + "On"] = true;
+    ch()[t.kind] = t.id; ch()[t.kind + "On"] = true;
     saveFx(); await loadLib(); apply();
   }
   async function removeTone(kind) {
-    const id = fxs[kind]; if (!id) return;
+    const id = ch()[kind]; if (!id) return;
     await req((await store("readwrite")).delete(id));
-    fxs[kind] = lib[kind].find((t) => t.id !== id)?.id || null;
-    if (!fxs[kind]) fxs[kind + "On"] = false;
+    for (const c of Object.values(fxs.chains)) if (c[kind] === id) {
+      c[kind] = lib[kind].find((t) => t.id !== id)?.id || null;
+      if (!c[kind]) c[kind + "On"] = false;
+    }
     saveFx(); await loadLib(); apply();
   }
 
@@ -52,7 +63,7 @@ export function initSound({ LS, hint, frame, onLearn }) {
       if (!lib[kind].length) pick.add(new Option(kind === "nam" ? "no amp models yet" : "no IRs yet", ""));
       for (const x of lib[kind]) pick.add(new Option(x.name, x.id));
       pick.value = t ? t.id : "";
-      const on = !!(fxs[kind + "On"] && t);
+      const on = !!(ch()[kind + "On"] && t);
       el.querySelector(".power").setAttribute("aria-pressed", String(on));
       el.classList.toggle("on", on);
       el.querySelector(".del").hidden = !t;
@@ -67,10 +78,19 @@ export function initSound({ LS, hint, frame, onLearn }) {
         by.append(a);
       } else if (t?.file) by.append(document.createTextNode("from " + t.file));
     }
+    const c = ch();
     $("#master").value = fxs.master; $("#masterval").value = fxs.master + "%";
-    $("#drive").value = fxs.drive; $("#drive").nextElementSibling.value = (fxs.drive > 0 ? "+" : "") + fxs.drive + " dB";
-    $("#mix").value = fxs.mix; $("#mix").nextElementSibling.value = fxs.mix + "%";
+    $("#drive").value = c.drive; $("#drive").nextElementSibling.value = (c.drive > 0 ? "+" : "") + c.drive + " dB";
+    $("#mix").value = c.mix; $("#mix").nextElementSibling.value = c.mix + "%";
+    for (const b of document.querySelectorAll("#chainsel button")) b.classList.toggle("on", b.dataset.chain === fxs.edit);
+    document.body.classList.toggle("editaux", fxs.edit === "aux");
+    $("#boardchain").textContent = fxs.edit === "aux" ? "AUX IN chain" : "SYNTH chain";
+    $("#auxon").setAttribute("aria-pressed", String(fxs.aux.on));
+    $("#synthon").setAttribute("aria-pressed", String(fxs.aux.synthOn));
+    $("#auxgain").value = fxs.aux.gain; $("#auxgain").nextElementSibling.value = (fxs.aux.gain > 0 ? "+" : "") + fxs.aux.gain + " dB";
+    document.body.classList.toggle("auxlive", fxs.aux.on);
     board?.render();
+    onChange?.();
   }
 
   // the engine page gets fx.js once per load, then every settings change
@@ -87,37 +107,91 @@ export function initSound({ LS, hint, frame, onLearn }) {
       }
       return;
     }
-    const nam = current("nam"), ir = current("ir");
-    const state = { master: fxs.master / 100, drive: fxs.drive, mix: fxs.mix / 100,
-      namOn: !!(fxs.namOn && nam), irOn: !!(fxs.irOn && ir), namText: nam?.data || null, irData: ir?.data || null, board: fxs.board };
-    const key = JSON.stringify([state.master, state.drive, state.mix, state.namOn, state.irOn, nam?.id, ir?.id, fxs.board]);
+    const chainState = (c) => {
+      const nam = current("nam", c), ir = current("ir", c);
+      return { drive: c.drive, mix: c.mix / 100, namOn: !!(c.namOn && nam), irOn: !!(c.irOn && ir), namText: nam?.data || null, irData: ir?.data || null, board: c.board, ids: [nam?.id, ir?.id] };
+    };
+    const state = { master: fxs.master / 100, synthOn: fxs.aux.synthOn, synth: chainState(fxs.chains.synth), auxChain: chainState(fxs.chains.aux),
+      aux: { on: fxs.aux.on && !!auxStream, gain: fxs.aux.gain, stream: auxStream } };
+    const key = JSON.stringify([state.master, state.synthOn, state.aux.on, state.aux.gain, auxStream?.id,
+      ...[state.synth, state.auxChain].map((c) => [c.drive, c.mix, c.namOn, c.irOn, c.ids, c.board])]);
     if (!force && sent?.w === w && sent.key === key) return;
     sent = { w, key };
     w.fwsynthFx.apply(state).then(() => {
       const st = w.fwsynthFx.status();
-      if (st.pedalError) say("A pedal didn't load: " + st.pedalError);
+      if (st.pedalError || st.aux?.pedalError) say("A pedal didn't load: " + (st.pedalError || st.aux.pedalError));
+      else if (st.aux?.error) say("Aux input: " + st.aux.error);
       else if (st.namError) say("Amp model didn't load: " + st.namError);
       else if (st.irError) say("IR didn't load: " + st.irError);
     });
   }
   setInterval(apply, 500); // also picks up each engine reload (mode or firmware switch)
 
-  const set = (k, v) => { fxs[k] = v; saveFx(); render(); apply(); };
+  const set = (k, v) => { if (k === "master") fxs.master = v; else ch()[k] = v; saveFx(); render(); apply(); };
   $("#master").addEventListener("input", (e) => set("master", +e.target.value));
   $("#drive").addEventListener("input", (e) => set("drive", +e.target.value));
   $("#mix").addEventListener("input", (e) => set("mix", +e.target.value));
+  for (const b of document.querySelectorAll("#chainsel button")) b.addEventListener("click", () => { fxs.edit = b.dataset.chain; saveFx(); render(); });
+
+  // ---------------------------------------------------------------- the aux input
+  // An audio input (an interface's guitar input, a line in) through its own chain. Opened with
+  // every browser processing off (no echo cancelling, noise suppression or gain riding).
+  let auxStream = null;
+  const auxSel = $("#auxdev");
+  const inputs = async () => (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput" && d.deviceId !== "communications");
+  async function listInputs() {
+    let ins = await inputs();
+    if (ins.length && !ins.some((d) => d.label)) { // no names until the app has opened an input once
+      try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((t) => t.stop()); } catch {}
+      ins = await inputs();
+    }
+    ins = ins.filter((d) => !/VB-Audio Virtual Cable/i.test(d.label)); // (SynthForge's own output: it would feed back)
+    auxSel.replaceChildren(...ins.map((d) => new Option(d.deviceId === "default" ? "Windows default input" : d.label || "input", d.deviceId)));
+    const o = [...auxSel.options].find((o) => o.text === fxs.aux.device) || auxSel.options[0];
+    if (o) auxSel.value = o.value;
+  }
+  async function openAux() {
+    const want = auxSel.value;
+    if (auxStream && auxStream._dev === want && auxStream.active) return auxStream;
+    auxStream?.getTracks().forEach((t) => t.stop()); auxStream = null;
+    try {
+      auxStream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: want ? { exact: want } : undefined,
+        echoCancellation: false, noiseSuppression: false, autoGainControl: false, latency: 0 } });
+      auxStream._dev = want;
+    } catch (e) { say("Couldn't open the input: " + (e.message || e.name)); fxs.aux.on = false; saveFx(); render(); }
+    return auxStream;
+  }
+  async function setAuxOn(on) {
+    fxs.aux.on = on; saveFx(); render();
+    if (on) await openAux(); else { auxStream?.getTracks().forEach((t) => t.stop()); auxStream = null; }
+    apply(true);
+    if (on && auxStream) say(`Aux input on: ${auxSel.selectedOptions[0]?.text}. ${fxs.aux.synthOn ? "The synth plays too." : "The synth is off: only the input plays."}`);
+  }
+  $("#auxon").addEventListener("click", () => setAuxOn(!fxs.aux.on));
+  $("#synthon").addEventListener("click", () => { fxs.aux.synthOn = !fxs.aux.synthOn; saveFx(); render(); apply(); });
+  auxSel.addEventListener("change", async () => { fxs.aux.device = auxSel.selectedOptions[0]?.text || null; saveFx(); if (fxs.aux.on) { await openAux(); apply(true); } });
+  $("#auxgain").addEventListener("input", (e) => { fxs.aux.gain = +e.target.value; saveFx(); render(); apply(); });
+  navigator.mediaDevices?.addEventListener("devicechange", listInputs);
+  listInputs().then(() => { if (fxs.aux.on) setAuxOn(true); });
+  setInterval(() => { // the input meter
+    const v = fxs.aux.on ? frame.contentWindow?.fwsynthFx?.auxLevel?.() || 0 : 0;
+    $("#auxmeter").style.setProperty("--v", Math.min(1, v).toFixed(3));
+    $("#auxmeter").classList.toggle("clip", v > 0.98);
+  }, 60);
   for (const kind of ["nam", "ir"]) {
     const el = $("#slot-" + kind);
-    el.querySelector(".power").addEventListener("click", () => {
-      if (!current(kind)) { say(kind === "nam" ? "Load an amp model first: Browse TONE3000, or File… for a .nam" : "Load an IR first: Browse TONE3000, or File… for a .wav"); return; }
-      set(kind + "On", !fxs[kind + "On"]);
-    });
-    el.querySelector(".pick").addEventListener("change", (e) => { fxs[kind + "On"] = !!e.target.value; set(kind, e.target.value || null); });
+    el.querySelector(".power").addEventListener("click", () => toggleSlot(kind));
+    el.querySelector(".pick").addEventListener("change", (e) => { ch()[kind + "On"] = !!e.target.value; set(kind, e.target.value || null); });
     el.querySelector(".del").addEventListener("click", () => removeTone(kind));
     el.querySelector(".file").addEventListener("click", () => {
       const f = $("#fxfile"); f.accept = kind === "nam" ? ".nam" : ".wav,.aif,.aiff,.flac"; f.dataset.kind = kind; f.click();
     });
     el.querySelector(".t3k").addEventListener("click", () => browseT3k(kind));
+  }
+
+  function toggleSlot(kind, on) {
+    if (!current(kind)) { say(kind === "nam" ? "Load an amp model first: Browse TONE3000, or File… for a .nam" : "Load an IR first: Browse TONE3000, or File… for a .wav"); return; }
+    set(kind + "On", on ?? !ch()[kind + "On"]);
   }
 
   async function addFile(file, kind) {
@@ -215,14 +289,51 @@ export function initSound({ LS, hint, frame, onLearn }) {
     keyState();
   } else $("#t3kkeybtn").hidden = true;
 
-  let board = null;
+  let board = null, onChange = null;
   board = initBoard({
     LS, say, onLearn,
-    get: () => JSON.parse(JSON.stringify(fxs.board)),
-    set: (b) => { fxs.board = b; LS.set("fx.board", b); apply(); },
-    chain: () => ({ amp: fxs.namOn && current("nam")?.name, cab: fxs.irOn && current("ir")?.name }),
+    get: () => JSON.parse(JSON.stringify(ch().board)),
+    set: (b) => { ch().board = b; saveFx(); apply(); },
+    chain: () => ({ amp: ch().namOn && current("nam")?.name, cab: ch().irOn && current("ir")?.name }),
   });
+  // a pedal on either chain, from a controller: the board works on that chain for the moment
+  const withChain = (c, f) => { const was = over; over = c; try { return f(); } finally { over = was; } };
+  const chainWith = (id) => Object.keys(fxs.chains).find((c) => [...fxs.chains[c].board.pre, ...fxs.chains[c].board.post].some((p) => p.id === id));
+  function control(target, value, down) {
+    const c = chainWith(target.split(":")[1]); if (!c) return;
+    withChain(c, () => board.control(target, value, down));
+    if (c !== fxs.edit) board.render();
+    onChange?.();
+  }
+  function targets() {
+    const t = { knob: [], pad: [] };
+    for (const c of ["synth", "aux"]) {
+      const x = withChain(c, () => board.targets()), pre = c === "aux" ? "Aux · " : "";
+      t.knob.push(...x.knob.map((k) => ({ ...k, label: pre + k.label }))); t.pad.push(...x.pad.map((k) => ({ ...k, label: pre + k.label })));
+    }
+    return t;
+  }
+  const pedalOn = (id) => { const c = chainWith(id); return !!c && [...fxs.chains[c].board.pre, ...fxs.chains[c].board.post].find((p) => p.id === id)?.on; };
+  // from a controller or a performance preset
+  const RANGE = { master: [0, 150], drive: [-24, 24], mix: [0, 100] };
+  const setLevel = (k, v01) => set(k, Math.round(RANGE[k][0] + v01 * (RANGE[k][1] - RANGE[k][0])));
+  const snapshot = () => JSON.parse(JSON.stringify({ master: fxs.master, chains: fxs.chains, aux: fxs.aux, edit: fxs.edit }));
+  async function restore(s) {
+    if (!s) return;
+    fxs.master = s.master ?? fxs.master;
+    for (const c of ["synth", "aux"]) if (s.chains?.[c]) fxs.chains[c] = chainOf(JSON.parse(JSON.stringify(s.chains[c])));
+    const wasOn = fxs.aux.on;
+    fxs.aux = { ...fxs.aux, ...(s.aux || {}) };
+    if (s.edit) fxs.edit = s.edit;
+    saveFx();
+    if (fxs.aux.device) { const o = [...auxSel.options].find((o) => o.text === fxs.aux.device); if (o) auxSel.value = o.value; }
+    render();
+    if (fxs.aux.on || wasOn) await setAuxOn(fxs.aux.on); else apply(true);
+  }
+  const state = () => ({ master: fxs.master, amp: !!(ch().namOn && current("nam")), cab: !!(ch().irOn && current("ir")), aux: fxs.aux.on, synthOn: fxs.aux.synthOn, edit: fxs.edit });
 
   loadLib();
-  return { board, keyDialog, addFile, status: () => frame.contentWindow?.fwsynthFx?.status() };
+  return { board, keyDialog, addFile, control, targets, pedalOn, setLevel, snapshot, restore, toggleSlot, setAuxOn, state,
+    set onChange(f) { onChange = f; },
+    status: () => frame.contentWindow?.fwsynthFx?.status() };
 }

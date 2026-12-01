@@ -1,10 +1,12 @@
-# SynthFoundry
+<p align="center"><img src="app/brand/logo.png" alt="SynthForge" width="420"></p>
 
-A desktop synth for the **Akai MPK Mini**. The app is called **fwsynth**. Plug in the MPK, open fwsynth, and play:
+# SynthForge
+
+A desktop synth and live rig, played from **any MIDI controller** (a keyboard, pads, a foot controller, all at once):
 
 - **Community mode:** runs the community firmwares for the M-VAVE FM-1 from
-  [The Firmware Hub](https://thefirmwarehub.com/), unmodified, in an emulator. The MPK becomes the FM-1: its keys,
-  knobs and pads drive the firmware, and the firmware's screen and LEDs show on the side.
+  [The Firmware Hub](https://thefirmwarehub.com/), unmodified, in an emulator. Your controller drives the firmware's
+  buttons, encoders and keys, and its screen shows on the side.
 - **DX7 mode:** a 6-operator FM synth in the style of the Yamaha DX7. It loads 32-voice `.syx` banks and shows the
   chords you could make from the keys you're holding.
 - **Amp and cab:** after the synth comes a sound bar:
@@ -13,51 +15,72 @@ A desktop synth for the **Akai MPK Mini**. The app is called **fwsynth**. Plug i
   - **Cab or room:** an impulse response (IR), with Mix.
   - **Where they come from:** load your own `.nam` and `.wav` files, or browse TONE3000's library in the app.
 - **Pedalboard:** 19 stompboxes (compressor, overdrive, fuzz, wah, chorus, phaser, delays, reverbs, EQ, pitch shift
-  and more) before the amp or after the cab. Drag them to reorder, save boards, and right-click any knob or footswitch
-  to play it from an MPK knob or pad.
-- **Record it anywhere:** the installer adds a recording device called **fwsynth**, using VB-Audio's VB-CABLE. Pick
-  "fwsynth" as the input in Audacity, a DAW or OBS while you keep hearing it on your speakers ("Hear on").
+  and more) before the amp or after the cab. Drag them to reorder and save boards.
+- **Aux input:** a guitar, bass or any instrument on your audio interface goes through its own amp, cab and pedals
+  (**AUX IN** in the sound bar). The synth keeps playing through its chain at the same time, or switch **SYNTH** off
+  to use SynthForge as a guitar rig. **SYNTH / AUX IN** at the left of the sound bar picks which chain you edit.
+- **Performance presets:** one preset holds everything: the engine, the firmware or DX7 patch, the MIDI channel, both
+  chains (amp, cab, pedals, levels, aux input) and your controls map.
+- **Setlists:** put presets in song order. **◀ ▶** (or any switch you bind to Previous / Next preset) walk through the
+  songs.
+- **Live mode:** **LIVE** goes full screen with big song tiles, previous / next, master volume and on/off buttons for
+  the amp, cab, aux input and every pedal. Arrow keys, Page Up/Down and Space switch too; Esc leaves.
+- **Works offline:** firmwares are kept as they download, and **Make available offline** fetches the whole catalog
+  ahead of a gig. Amp models, IRs, presets and setlists live in the app already.
+- **Record it anywhere:** the installer adds a recording device called **SynthForge**, using VB-Audio's VB-CABLE.
+  Pick "SynthForge" as the input in Audacity, a DAW or OBS while you keep hearing it on your speakers ("Hear on").
 
 ## Install
 
-Run `fwsynth-setup-<version>.exe`, built with `npm run dist` (see below). Setup installs the app and VB-CABLE.
+Run `SynthForge-setup-<version>.exe`, built with `npm run dist` (see below). Setup installs the app and VB-CABLE.
 Windows asks for admin once, and VB-Audio recommends restarting after the driver installs. If you skipped VB-CABLE,
-fwsynth shows **Install recording device** in its header.
+SynthForge shows **Install recording device** in its header.
 
 ## TONE3000 library
 
-**Browse** in the sound bar opens TONE3000's own picker. You sign in, pick a tone, and fwsynth downloads it.
+**Browse** in the sound bar opens TONE3000's own picker. You sign in, pick a tone, and SynthForge downloads it.
 - **Credits shown:** each tone shows its creator, licence and artwork.
 - **Key needed:** browsing needs a TONE3000 API **publishable key**. Enter it under **🔑 TONE3000 key** in the sound
   bar. To create one, sign in at <https://www.tone3000.com/settings>. If it asks for a redirect URI, give it
   `http://127.0.0.1:47831/tone3000/callback`.
-- **Never the secret key:** the secret key (`t3k_cs_…`) must never go into the app, and fwsynth refuses it.
+- **Never the secret key:** the secret key (`t3k_cs_…`) must never go into the app, and SynthForge refuses it.
 
-## The MPK Mini map
+## Controllers and controls
 
-Knobs and pads are mapped per mode. Change any of them with **Edit map**, or with **Learn**: click a control on the
-drawing, then move it on the MPK.
+SynthForge listens to every MIDI controller you plug in. **Controllers** in the header lists them; untick one to
+leave it to another program (on Windows, one program at a time can open a MIDI input).
 
-| MPK | Community mode | DX7 mode |
-|---|---|---|
-| Keys, joystick, sustain | MIDI in to the firmware (or "Panel keys" to play the FM-1's own keys) | MIDI in |
-| K1–K4 | KNOB1–KNOB4 (encoders) | level, coarse, fine and detune of the operator being edited |
-| K5 / K6 / K7 | SELECT / ALGORITHM / PRESETS | attack / release / feedback |
-| K8 | MASTER | algorithm |
-| Pads A1–A8 | ENV LFO FX SCL EDIT GLO ARP SEQ | edit OP1–OP6, preset − / + |
-| Pads B1–B8 | OCT− OCT+ HOME SAVE PLAY REC SELECT− SELECT+ | mute OP1–OP6, notes off, revert |
+Everything SynthForge can do is an item under **Controls**: the FM-1's buttons and encoders, the DX7's parameters
+and patch switching, every pedal's knobs and footswitch, the amp, cab, aux input, master volume, previous / next
+preset and live mode. An item lights up while its control is pressed, and shows what it's bound to.
 
-The MPK's knobs stop at each end and the FM-1's encoders don't, so turning a knob becomes encoder clicks. **Knob step**
-sets how many MIDI steps make one click.
+- **Bind a control:** right-click the item (or click **Learn**, then the item), then move or hit the knob, fader,
+  pad, key or switch. Knob items take a CC; button items take a note, a CC or a program change.
+- **Unbind:** right-click it, then press Backspace.
+- **What did my controller send?** The line next to **Controls** shows the last MIDI message and what it did.
+- **Foot controllers:** an M-VAVE Chocolate or any MIDI footswitch works the same way: bind its switches to
+  Next / Previous preset, a pedal's on/off, the amp or the aux input. A binding remembers which controller it came
+  from, so two controllers can send the same message without clashing.
+- **Click and drag:** button items press with the mouse; knob items turn by dragging sideways or with the wheel.
+- **The keyboard** at the bottom shows what's held on any controller, with pitch bend, modulation and sustain, and
+  plays with the mouse.
+
+Out of the box, the controls start on an Akai MPK Mini's factory layout (knobs CC 1–8, pads notes 36–51 on channel
+10). **Reset** goes back to it.
 
 **Firmware-specific settings:**
-- **MIDI channel:** firmwares listen on different channels. fwsynth remembers **Ch** per firmware and starts X0X on 2.
-  If a key makes no sound, the app says so.
-- **Mono or poly:** some firmwares play one note at a time. fwsynth listens and shows **MONO** or **POLY**, and the
+- **MIDI channel:** firmwares listen on different channels. SynthForge remembers **Ch** per firmware and starts X0X
+  on 2. If a key makes no sound, the app says so.
+- **Mono or poly:** some firmwares play one note at a time. SynthForge listens and shows **MONO** or **POLY**, and the
   **Mono** button sets it yourself. Holding more keys than a mono firmware can play turns them red.
+- **Knob step:** a controller's knob stops at each end and the FM-1's encoders don't, so turning a knob becomes
+  encoder clicks. Knob step sets how many MIDI steps make one click.
 
-Only fwsynth should have the MPK open: on Windows, one program at a time can use a MIDI input. Launching fwsynth a
-second time closes the first window.
+**Latency** in the header sets the audio buffer: **lowest** for playing, **balanced** or **safe** if the sound drops
+out on a busy computer. It uses Windows' shared audio (WASAPI). ASIO drivers and VST3 plugins need a native audio
+engine, which isn't part of SynthForge yet.
+
+Launching SynthForge a second time closes the first window.
 
 ## Build from source
 
@@ -69,27 +92,29 @@ git clone --depth 1 https://github.com/mmontag/dx7-synth-js vendor/dx7-synth-js
 npm install                # also builds the sound chain (app/fx)
 npm run build:dx7
 rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal --target wasm32-unknown-unknown
-npm run build:fm1          # fm1-emu -> WebAssembly -> app/fm1, with fwsynth's bridge
+npm run build:fm1          # fm1-emu -> WebAssembly -> app/fm1, with SynthForge's bridge
 npm start
 ```
 
 **Installer:** unzip VB-Audio's `VBCABLE_Driver_Pack*.zip` (from <https://vb-audio.com/Cable/>), unchanged, into
-`installer/vbcable/`, then run `npm run dist`. That writes `dist/fwsynth-setup-<version>.exe`.
+`installer/vbcable/`, then run `npm run dist`. That writes `dist/SynthForge-setup-<version>.exe`.
 
 **Tests:**
-- `npm test` covers the mapping, chords and voice counting.
+- `npm test` covers the controls mapping, chords and voice counting.
+- `npx electron scripts/ui-check.cjs` drives the controls menu, learning, the keyboard, presets, setlists, live mode,
+  the aux input and the offline cache.
 - `npx electron scripts/smoke.cjs [fm1]` drives the app.
 - `scripts/fx-check.cjs <model.nam> <ir.wav>` measures the amp/cab/master chain, and `scripts/pedal-check.cjs` the pedalboard.
 - `scripts/key-check.cjs` checks the TONE3000 key field, and `scripts/t3k-check.cjs` checks its sign-in callback.
 
 ## Credits
 
-SynthFoundry stands on other people's work. Thank you:
+SynthForge stands on other people's work. Thank you:
 
 - **[The Firmware Hub](https://thefirmwarehub.com/)**, run by **Sven Trogus** ([zvenson](https://github.com/zvenson),
   Designburg). It collects, mirrors and installs the FM-1 community firmwares that Community mode plays, and it's
   free. If it gave you something, [buy him a coffee](https://paypal.me/zvenson).
-- **The firmware authors:** every firmware belongs to its authors under its own licence. fwsynth shows the author,
+- **The firmware authors:** every firmware belongs to its authors under its own licence. SynthForge shows the author,
   licence and source of each one beside it. M-VAVE's own firmware is © M-VAVE.
 - **[fm1-emu](https://github.com/joakimeriksson/fm1-emu)** by Joakim Eriksson (MIT): the FM-1 emulator, which runs the
   firmwares unmodified.
@@ -101,8 +126,8 @@ SynthFoundry stands on other people's work. Thank you:
   format and core.
 - **[Tone.js](https://tonejs.github.io)** by Yotam Mann and contributors (MIT): the pedalboard's effects.
 - **[VB-CABLE](https://vb-audio.com/Cable/)** by VB-Audio Software (Vincent Burel): the virtual audio cable behind the
-  "fwsynth" recording device. It's donationware, so please
+  "SynthForge" recording device. It's donationware, so please
   [support VB-Audio](https://vb-audio.com/Cable/) if it's useful to you.
 
-M-VAVE, FM-1, Akai and MPK Mini are trademarks of their respective owners. SynthFoundry isn't affiliated with any of
+M-VAVE, FM-1, Akai and MPK Mini are trademarks of their respective owners. SynthForge isn't affiliated with any of
 them.

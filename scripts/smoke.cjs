@@ -5,6 +5,9 @@
 //                                             x0x), plays keys, a pad and knobs      (smoke-fm1.png)
 process.env.FWSYNTH_TEST = "1";
 const { app } = require("electron");
+app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion"); // keep painting when covered
+app.commandLine.appendSwitch("disable-background-timer-throttling");
+app.commandLine.appendSwitch("disable-renderer-backgrounding");
 const path = require("node:path");
 const fs = require("node:fs");
 const mode = process.argv.includes("fm1") ? "fm1" : "dx7";

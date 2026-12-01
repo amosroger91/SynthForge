@@ -2,7 +2,7 @@
   "name": "fwsynth",
   "version": "0.1.0",
   "private": true,
-  "description": "Desktop synth: FM-1 firmwares (fm1-emu) and a DX7, played from an Akai MPK Mini.",
+  "description": "SynthForge: a desktop synth running FM-1 community firmwares (fm1-emu) and a DX7, played from any MIDI controller.",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
@@ -22,8 +22,8 @@
   },
   "build": {
     "appId": "dev.fwsynth.app",
-    "productName": "fwsynth",
-    "artifactName": "fwsynth-setup-${version}.${ext}",
+    "productName": "SynthForge",
+    "artifactName": "SynthForge-setup-${version}.${ext}",
     "directories": {
       "output": "dist"
     },
@@ -60,6 +60,7 @@
       }
     ],
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         {
           "target": "nsis",

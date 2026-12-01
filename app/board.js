@@ -1,8 +1,8 @@
 // The pedalboard: stompboxes before the amp and after the cab (pedals.js lists them; the sound
 // itself is Tone.js in the engine page, fx/fx-src.js). Knobs turn by dragging up/down (Shift
 // for fine), the wheel nudges, a double-click resets. Pedals drag to reorder, across the amp
-// too. A right-click on a knob or footswitch hands it to the MPK: the next knob you turn or pad
-// you hit plays it ("pb:<pedal>:<param>" / "pb:<pedal>:on" targets in the MPK map).
+// too. A right-click on a knob or footswitch hands it to your controller: the next knob you turn or button
+// you hit plays it ("pb:<pedal>:<param>" / "pb:<pedal>:on" targets in the controls map).
 import { PEDALS, PEDAL_ORDER, defaults, toValue, toPos, format, newId } from "./pedals.js";
 
 const $ = (s) => document.querySelector(s);
@@ -44,7 +44,7 @@ export function initBoard({ LS, say, get, set, onLearn, chain }) {
     head.append(x);
     const knobs = el("div", "knobs");
     for (const k of def.knobs) knobs.append(knobEl(p, k));
-    const foot = el("button", "foot"); foot.title = "on / off (right-click: play it from an MPK pad)";
+    const foot = el("button", "foot"); foot.title = "on / off (right-click: play it from your controller)";
     foot.append(el("span", "led"));
     foot.addEventListener("click", () => toggle(p.id));
     foot.addEventListener("contextmenu", (e) => { e.preventDefault(); onLearn(`pb:${p.id}:on`, "pad", `${nameOf(p)} on/off`); });
@@ -60,7 +60,7 @@ export function initBoard({ LS, say, get, set, onLearn, chain }) {
     w.append(dial, el("span", "lbl", label), val);
     const paint = (v) => { dial.style.setProperty("--x", toPos(k, v)); val.textContent = format(k, v); };
     paint(p.params[param] ?? k[4]);
-    w.title = `${label}: drag up/down (Shift: fine), wheel, double-click resets, right-click: play it from an MPK knob`;
+    w.title = `${label}: drag up/down (Shift: fine), wheel, double-click resets, right-click: play it from your controller`;
     const setPos = (x) => { const v = toValue(k, x); paint(v); setParam(p.id, param, v); };
     dial.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
@@ -194,8 +194,8 @@ export function initBoard({ LS, say, get, set, onLearn, chain }) {
   $("#pedalsbtn").addEventListener("click", () => show($("#board").hidden));
   show(LS.get("boardOpen", false));
 
-  // ---------------------------------------------------------------- from the MPK
-  // the targets the MPK map can point at, with their labels
+  // ---------------------------------------------------------------- from a controller
+  // the targets the controls map can point at, with their labels
   function targets() {
     const b = get(), knob = [], pad = [];
     for (const p of [...b.pre, ...b.post]) {

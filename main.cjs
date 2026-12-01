@@ -20,10 +20,10 @@ function serve() {
     const url = new URL(req.url, "http://x");
     if (url.pathname === "/tone3000/callback") {
       const r = await t3kCallback(url.searchParams);
-      const msg = r.ok ? "Got it: back to fwsynth, your tone is loading." : r.error === "cancelled" ? "Cancelled. You can close this tab." : "That didn't work: " + r.error;
+      const msg = r.ok ? "Got it: back to SynthForge, your tone is loading." : r.error === "cancelled" ? "Cancelled. You can close this tab." : "That didn't work: " + r.error;
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(`<!doctype html><meta charset="utf-8"><title>fwsynth</title><body style="font:16px system-ui;background:#14161a;color:#e7e9ee;display:grid;place-items:center;height:90vh"><p>${msg.replace(/</g, "&lt;")}</p>`);
-      const main = BrowserWindow.getAllWindows().find((w) => w.getTitle() === "fwsynth");
+      res.end(`<!doctype html><meta charset="utf-8"><title>SynthForge</title><body style="font:16px system-ui;background:#14161a;color:#e7e9ee;display:grid;place-items:center;height:90vh"><p>${msg.replace(/</g, "&lt;")}</p>`);
+      const main = BrowserWindow.getAllWindows().find((w) => w.getTitle() === "SynthForge");
       if (main) { if (main.isMinimized()) main.restore(); main.focus(); }
       return;
     }
@@ -120,7 +120,7 @@ function t3kSelect(format) {
   if (format === "nam") q.set("architecture", "2");
   return new Promise((ok) => {
     const win = new BrowserWindow({ width: 1100, height: 820, title: "TONE3000", autoHideMenuBar: true, backgroundColor: "#111",
-      parent: BrowserWindow.getAllWindows().find((w) => w.getTitle() === "fwsynth"), webPreferences: { partition: T3K_PARTITION } });
+      parent: BrowserWindow.getAllWindows().find((w) => w.getTitle() === "SynthForge"), webPreferences: { partition: T3K_PARTITION } });
     let done = false;
     const finish = (r) => { if (done) return; done = true; t3kPending.delete(state); ok(r); if (!win.isDestroyed()) win.close(); };
     t3kPending.set(state, { verifier, redirect, clientId: cfg.clientId, format, finish });
@@ -157,7 +157,7 @@ ipcMain.handle("t3k-key", () => { const c = t3kConfig(); return c ? { start: c.c
 ipcMain.handle("t3k-setkey", (_e, key) => {
   key = String(key || "").trim();
   if (!key) { try { fs.unlinkSync(t3kUserFile()); } catch {} t3kToken = null; return { ok: true }; }
-  if (/^t3k_cs_/.test(key)) return { ok: false, error: "That's the secret key. fwsynth needs the publishable key: the secret one must never go into an app." };
+  if (/^t3k_cs_/.test(key)) return { ok: false, error: "That's the secret key. SynthForge needs the publishable key: the secret one must never go into an app." };
   if (!/^[A-Za-z0-9_.-]{8,200}$/.test(key)) return { ok: false, error: "That doesn't look like a TONE3000 key." };
   fs.mkdirSync(path.dirname(t3kUserFile()), { recursive: true });
   fs.writeFileSync(t3kUserFile(), JSON.stringify({ clientId: key }, null, 2));
@@ -175,6 +175,8 @@ async function single() {
     app.setPath("userData", path.join(app.getPath("temp"), "fwsynth-test"));
     return;
   }
+  // renamed from fwsynth: keep its data folder (saved settings, tones, the TONE3000 key)
+  app.setPath("userData", path.join(app.getPath("appData"), "fwsynth"));
   if (!app.requestSingleInstanceLock()) {
     for (let i = 0; i < 50 && !app.requestSingleInstanceLock(); i++) await new Promise((r) => setTimeout(r, 200));
     if (!app.hasSingleInstanceLock()) { app.exit(0); return new Promise(() => {}); }
@@ -185,11 +187,14 @@ async function single() {
 Promise.all([single(), app.whenReady()]).then(async () => {
   const port = await serve();
   const allow = new Set(["midi", "midiSysex"]);
-  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(allow.has(perm)));
-  // ("media" only for the check: the output devices' names for Send to; nothing records the mic)
+  // "media": audio inputs only, for the aux input (a guitar or any instrument on an audio
+  // interface); never the camera
+  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb, details) =>
+    cb(allow.has(perm) || (perm === "media" && (details.mediaTypes || []).every((t) => t === "audio"))));
+  // ("media" for the check too: the devices' names for Hear on, Send to and the aux input)
   session.defaultSession.setPermissionCheckHandler((_wc, perm) => allow.has(perm) || perm === "media");
   const win = new BrowserWindow({
-    width: 1400, height: 940, backgroundColor: "#14161a", title: "fwsynth",
+    width: 1400, height: 940, backgroundColor: "#14161a", title: "SynthForge", icon: path.join(__dirname, "app", "brand", "icon.png"),
     autoHideMenuBar: true, webPreferences: { contextIsolation: true, preload: path.join(__dirname, "preload.cjs") },
   });
   // links out (a firmware's source) open in the system browser, never in the app's window

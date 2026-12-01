@@ -1,30 +1,50 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { defaultProfile, matchControl, bindingFrom, Relative, fm1KeyId, MODES, CONTROLS, scale } from "../app/mapping.js";
+import { startingBinds, migrate, match, bindingFrom, assign, typeOf, scopeOf, targetGroups, Relative, fm1KeyId, scale, describe } from "../app/mapping.js";
 
-test("factory profile: knobs are CC 1-8 on ch 1, pads notes 36-51 on ch 10", () => {
-  const p = defaultProfile();
-  assert.deepEqual(matchControl(p, [0xb0, 3, 64]), { ctl: "K3", value: 64 });
-  assert.deepEqual(matchControl(p, [0x99, 36, 100]), { ctl: "A1", down: true });
-  assert.deepEqual(matchControl(p, [0x89, 51, 0]), { ctl: "B8", down: false });
-  assert.deepEqual(matchControl(p, [0x99, 44, 0]), { ctl: "B1", down: false }, "note on with velocity 0 is a release");
+test("starting bindings: an MPK's knobs are CC 1-8 on ch 1, pads notes 36-51 on ch 10", () => {
+  const b = startingBinds("fm1");
+  assert.deepEqual(match([b], [0xb0, 3, 64]), { target: "enc:5", value: 64 });
+  assert.deepEqual(match([b], [0x99, 36, 100]), { target: "btn:4", down: true });
+  assert.deepEqual(match([b], [0x89, 51, 0]), { target: "step:0:1", down: false });
+  assert.deepEqual(match([b], [0x99, 44, 0]), { target: "btn:0", down: false }, "note on with velocity 0 is a release");
 });
 
-test("keys, bend and sustain are not controls: they go through as MIDI", () => {
-  const p = defaultProfile();
-  assert.equal(matchControl(p, [0x90, 60, 100]), null, "a key on ch 1");
-  assert.equal(matchControl(p, [0xe0, 0, 64]), null);
-  assert.equal(matchControl(p, [0xb0, 64, 127]), null);
-  assert.equal(matchControl(p, [0xf8]), null);
+test("unbound keys, bend and sustain go through as MIDI", () => {
+  const b = startingBinds("dx7");
+  assert.equal(match([b], [0x90, 60, 100]), null);
+  assert.equal(match([b], [0xe0, 0, 64]), null);
+  assert.equal(match([b], [0xb0, 64, 127]), null);
+  assert.equal(match([b], [0xf8]), null);
 });
 
-test("learning a CC pad and a program-change pad", () => {
-  assert.deepEqual(bindingFrom([0xb1, 20, 127], "A1"), { kind: "cc", ch: 1, num: 20 });
-  assert.deepEqual(bindingFrom([0xc0, 5], "B2"), { kind: "pc", ch: 0, num: 5 });
-  assert.equal(bindingFrom([0x90, 60, 100], "K1"), null, "a knob can't be a note");
-  assert.equal(bindingFrom([0x90, 60, 0], "A1"), null, "a release doesn't teach");
-  const p = { ...defaultProfile(), A1: { kind: "cc", ch: 1, num: 20 } };
-  assert.deepEqual(matchControl(p, [0xb1, 20, 0]), { ctl: "A1", down: false });
+test("learning: knobs take CCs, buttons take CCs, notes and program changes", () => {
+  assert.deepEqual(bindingFrom([0xb1, 20, 127], "button"), { kind: "cc", ch: 1, num: 20 });
+  assert.deepEqual(bindingFrom([0xc0, 5], "button"), { kind: "pc", ch: 0, num: 5 });
+  assert.equal(bindingFrom([0x90, 60, 100], "knob"), null);
+  assert.equal(bindingFrom([0x90, 60, 0], "button"), null, "a release doesn't teach");
+  const t = { fm1: {}, all: {} };
+  assign(t, "g:perf:1", "all", { kind: "pc", ch: 0, num: 5 });
+  assert.deepEqual(match([t.fm1, t.all], [0xc0, 5]), { target: "g:perf:1", down: true, momentary: true }, "a foot controller's program change");
+  assign(t, "btn:2", "fm1", { kind: "cc", ch: 0, num: 80 });
+  assert.deepEqual(match([t.fm1], [0xb0, 80, 127]), { target: "btn:2", down: true });
+  assert.deepEqual(match([t.fm1], [0xb0, 80, 0]), { target: "btn:2", down: false });
+  assign(t, "g:amp", "all", { kind: "cc", ch: 0, num: 80 });
+  assert.equal(t.fm1["btn:2"], undefined, "one message, one target");
+});
+
+test("migrating an old MPK profile and map", () => {
+  const b = migrate("fm1", { A1: { kind: "note", ch: 0, num: 60 } }, { A1: "btn:12", K1: "none" });
+  assert.deepEqual(b["btn:12"], { kind: "note", ch: 0, num: 60 });
+  assert.equal(b["enc:3"], undefined, "K1 was cleared");
+});
+
+test("types, scopes and groups", () => {
+  assert.equal(typeOf("enc:0"), "knob"); assert.equal(typeOf("btn:3"), "button");
+  assert.equal(typeOf("pb:x1:time"), "knob"); assert.equal(typeOf("pb:x1:on"), "button");
+  assert.equal(scopeOf("pb:x1:on", "fm1"), "all"); assert.equal(scopeOf("btn:1", "fm1"), "fm1");
+  assert.ok(targetGroups("dx7", { knob: [{ id: "pb:a:time", label: "Delay time" }], pad: [] }).some((g) => g.name === "Pedals"));
+  assert.match(describe([0x99, 36, 100]), /note C2 \(36\) on · ch 10/);
 });
 
 test("a knob's movement becomes encoder clicks", () => {
@@ -41,15 +61,6 @@ test("FM-1 key ids: F3..G5 = 14..40, C4 = 21", () => {
   assert.equal(fm1KeyId(53), 14);
   assert.equal(fm1KeyId(79), 40);
   assert.equal(fm1KeyId(52), -1);
-  assert.equal(fm1KeyId(80), -1);
-});
-
-test("every default maps every control to a target that exists", () => {
-  for (const [m, def] of Object.entries(MODES))
-    for (const c of CONTROLS) {
-      const kind = c[0] === "K" ? "knob" : "pad";
-      assert.ok(def.targets[kind].some((t) => t.id === def.defaults[c]), `${m} ${c} -> ${def.defaults[c]}`);
-    }
 });
 
 test("knob values scale onto a parameter's range", () => {

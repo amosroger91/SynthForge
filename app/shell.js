@@ -1,16 +1,22 @@
-// The shell: opens the MPK Mini over Web MIDI, turns its controls into the current mode's actions
-// (mapping.js) and posts them into the engine iframe (fm1/ the emulator, dx7/ the DX7). It draws
-// the MPK with everything that's pressed, and in firmware mode the firmware's screen and LEDs (the
-// emulator's page runs hidden). Only the shell opens the controller: on Windows a MIDI input can
-// be open in one place at a time.
+// The shell: listens to your MIDI controllers (any of them, all at once) over Web MIDI, turns
+// their knobs, pads, buttons and switches into what they're bound to (mapping.js: an FM-1 button,
+// a DX7 parameter, a pedal, the next preset...) and posts that into the engine iframe (fm1/ the
+// emulator, dx7/ the DX7). Everything bindable is a menu item in Controls: it lights up when its
+// control is pressed and learns from whatever you move. A keyboard at the bottom shows what's
+// held. In firmware mode it also shows the firmware's screen (the emulator's page runs hidden).
+// Only the shell opens the controllers: on Windows a MIDI input can be open in one place at a time.
 import {
-  KNOBS, CONTROLS, isKnob, defaultProfile, matchControl, bindingFrom, MODES, targetLabel, targetsFor, extraTargets, Relative, fm1KeyId,
+  MODES, targetGroups, typeOf, scopeOf, match, bindingFrom, assign, bindText, describe, startingBinds, migrate,
+  Relative, fm1KeyId, FM1_BUTTONS,
 } from "./mapping.js";
 import { identify, suggest, voice, noteName, NOTE_NAMES } from "./chords.js";
 import { initSound } from "./sound.js";
+import { initPerf } from "./perf.js";
+import { initOffline } from "./offline.js";
 import { guessFromAbout, countSounding, learn as learnVoices, badge, limitOf, markMono } from "./voices.js";
 
 const $ = (s) => document.querySelector(s);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const LS = {
   get(k, d) { try { const v = localStorage.getItem("fwsynth." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem("fwsynth." + k, JSON.stringify(v)); } catch { /* private window */ } },
@@ -18,14 +24,23 @@ const LS = {
 
 let mode = LS.get("mode", "fm1");
 if (!MODES[mode]) mode = "fm1";
-let profile = { ...defaultProfile(), ...LS.get("profile", {}) };
-const maps = Object.fromEntries(Object.keys(MODES).map((m) => [m, { ...MODES[m].defaults, ...LS.get("map." + m, {}) }]));
+// bindings: one table per mode, and one ("all") for what works in every mode (pedals, presets...)
+const binds = { all: LS.get("binds.all", null) || {} };
+for (const m of Object.keys(MODES)) {
+  binds[m] = LS.get("binds." + m, null);
+  if (!binds[m]) { // first run, or settings from before (the MPK profile + map)
+    binds[m] = migrate(m, LS.get("profile", null), LS.get("map." + m, null));
+    for (const t of Object.keys(binds[m])) if (scopeOf(t, m) === "all") { binds.all[t] ||= binds[m][t]; delete binds[m][t]; }
+  }
+}
+const saveBinds = () => { for (const k of Object.keys(binds)) LS.set("binds." + k, binds[k]); };
+const bindOf = (t) => binds[scopeOf(t, mode)][t];
 let midiCh = LS.get("midich", 0);          // 0 = as the controller sends
 let panelKeys = LS.get("panelkeys", false);
 let rel = new Relative(LS.get("step", 2));
-let learning = false, learnCtl = null, bank = "A";
 let leds = [];                             // the firmware's LED levels by FM-1 matrix id
 const frame = $("#engine"), hint = $("#hint");
+let sound = null, perf = null;             // (sound.js, perf.js: made further down)
 
 // ---------------------------------------------------------------- engine iframe
 const post = (m, transfer) => frame.contentWindow?.postMessage({ source: "fwsynth", ...m }, location.origin, transfer);
@@ -46,8 +61,7 @@ function setMode(m) {
   for (const b of document.querySelectorAll("#modes button")) b.classList.toggle("on", b.dataset.mode === m);
   document.body.classList.toggle("mode-fm1", m === "fm1");
   document.body.classList.toggle("mode-dx7", m === "dx7");
-  renderMpk();
-  renderEditor();
+  renderMenu();
   updateChords();
   loadCh();
   load();
@@ -62,6 +76,7 @@ for (let p = 0; p < 65536; p++) {
   const r = Math.round(((p >> 11) * 255) / 31), g = Math.round((((p >> 5) & 63) * 255) / 63), b = Math.round(((p & 31) * 255) / 31);
   RGBA[p] = 0xff000000 | (b << 16) | (g << 8) | r;
 }
+let dx7Patch = null, pendingFw = null, pendingDx7 = null;
 addEventListener("message", (e) => {
   const m = e.data;
   if (e.origin !== location.origin || !m) return;
@@ -70,10 +85,17 @@ addEventListener("message", (e) => {
       for (let i = 0; i < 57600; i++) lcdPx[i] = RGBA[m.px[i]];
       lcd.putImageData(lcdImg, 0, 0);
       $("#lcdnote").textContent = "";
-    } else if (m.type === "leds") { leds = m.leds; showLeds(); }
+    } else if (m.type === "leds") { leds = m.leds; paintStates(); }
     else if (m.type === "status") $("#emustatus").textContent = m.text;
-    else if (m.type === "firmwares") fillFirmwares(m);
-  } else if (m.source === "dx7" && m.type === "status" && !learning) hint.textContent = m.text;
+    else if (m.type === "firmwares") {
+      if (pendingFw && m.value !== pendingFw && m.options.some((o) => o.value === pendingFw)) { post({ type: "fw", id: pendingFw }); pendingFw = null; }
+      else { if (m.value === pendingFw) pendingFw = null; fillFirmwares(m); }
+    }
+  } else if (m.source === "dx7" && m.type === "status") {
+    dx7Patch = { bank: m.bank, preset: m.preset };
+    if (pendingDx7) { const p = pendingDx7; pendingDx7 = null; if (p.bank !== m.bank || p.preset !== m.preset) post({ type: "choose", ...p }); }
+    if (!armed && !document.body.classList.contains("over")) hint.textContent = m.text;
+  }
 });
 
 // ---------------------------------------------------------------- firmware picker
@@ -140,42 +162,63 @@ $("#step").addEventListener("change", (e) => {
   rel = new Relative(Math.max(1, Math.min(16, Number(e.target.value) || 2)));
   LS.set("step", rel.step);
 });
+// the audio buffer both engines open their AudioContext with (the FM-1 page's own setting)
+const latSel = $("#latency");
+latSel.value = (() => { try { return localStorage.getItem("fm1.latency") || "interactive"; } catch { return "interactive"; } })();
+latSel.addEventListener("change", () => {
+  try { localStorage.setItem("fm1.latency", latSel.value); } catch {}
+  hint.textContent = `Latency: ${latSel.selectedOptions[0].text}. Restarting the engine…`;
+  latSel.blur();
+  load();
+});
 
-// ---------------------------------------------------------------- MIDI in
+// ---------------------------------------------------------------- MIDI in: every controller at once
+// All inputs are listened to unless you untick one (Controllers menu): a keyboard, a pad box and a
+// foot controller (an M-VAVE Chocolate, say) together. Bindings learned from one only answer it.
 let access = null;
-const inSel = $("#midiin");
+const offIns = new Set(LS.get("inputs.off", []));
 function connect() {
   if (!access) return;
-  const names = [...access.inputs.values()].map((i) => i.name);
-  const want = inSel.value || LS.get("input", "") || names.find((n) => /mpk/i.test(n)) || "";
-  inSel.length = 1;
-  for (const n of names) inSel.add(new Option(n, n));
-  inSel.value = names.includes(want) ? want : "";
-  for (const i of access.inputs.values()) i.onmidimessage = i.name === inSel.value ? onMidi : null;
-  if (!inSel.value) hint.textContent = names.length ? "Pick your controller at the top." : "No MIDI input found: plug in the MPK.";
+  const ins = [...access.inputs.values()];
+  for (const i of ins) i.onmidimessage = offIns.has(i.name) ? null : (e) => handle(Array.from(e.data), i.name);
+  const on = ins.filter((i) => !offIns.has(i.name));
+  $("#ctlcount").textContent = on.length ? `(${on.length})` : "(none)";
+  const menu = $("#ctlmenu");
+  menu.replaceChildren(...(ins.length ? ins.map((i) => {
+    const l = el("label"), c = el("input");
+    c.type = "checkbox"; c.checked = !offIns.has(i.name);
+    c.addEventListener("change", () => { if (c.checked) offIns.delete(i.name); else offIns.add(i.name); LS.set("inputs.off", [...offIns]); connect(); });
+    l.append(c, document.createTextNode(i.name));
+    return l;
+  }) : [el("span", "dim", "No MIDI controller found: plug one in.")]));
+  if (!ins.length) hint.textContent = "No MIDI controller found: plug one in (any USB MIDI keyboard, pads or foot controller).";
+  else if (hint.textContent.startsWith("No MIDI controller")) hint.textContent = "";
 }
-inSel.addEventListener("change", () => { LS.set("input", inSel.value); connect(); });
+$("#ctlbtn").addEventListener("click", () => { $("#ctlmenu").hidden = !$("#ctlmenu").hidden; });
+document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".pop")) $("#ctlmenu").hidden = true; });
 if (navigator.requestMIDIAccess) {
   navigator.requestMIDIAccess().then((a) => { access = a; a.onstatechange = connect; connect(); },
     () => (hint.textContent = "MIDI access was refused"));
 } else hint.textContent = "no Web MIDI here";
 
 let actOff = 0;
-function onMidi(e) { handle(Array.from(e.data)); }
-function handle(bytes) {
+function handle(bytes, dev = "") {
   if (!bytes.length || bytes[0] >= 0xf8) return;          // clock, active sensing
   $("#act").classList.add("on");
   clearTimeout(actOff);
   actOff = setTimeout(() => $("#act").classList.remove("on"), 100);
 
-  if (learning && learnCtl) return learn(bytes);
-  if (pbLearn) return learnPedal(bytes);
-  const m = matchControl(profile, bytes);
-  if (m) return control(m);
-
+  if (armed) { const done = learnFrom(bytes, dev); if (done) return; }
+  const m = match([binds[mode], binds.all], bytes, dev);
+  lastIn(bytes, dev, m);
+  if (m) return run(m);
+  through(bytes);
+}
+// a message no control is bound to: it plays (notes, bend, mod, sustain...)
+function through(bytes) {
   const st = bytes[0] & 0xf0;
-  if (st === 0xe0) stick(((bytes[2] << 7) | bytes[1]) / 8192 - 1, null);
-  if (st === 0xb0 && bytes[1] === 1) stick(null, bytes[2] / 127);
+  if (st === 0xe0) wheel("bend", ((bytes[2] << 7) | bytes[1]) / 8192 - 1);
+  if (st === 0xb0 && bytes[1] === 1) wheel("mod", bytes[2] / 127);
   if (st === 0xb0 && bytes[1] === 64) $("#sustain").classList.toggle("lit", bytes[2] >= 64);
   if (st === 0x90 || st === 0x80) noteShown(bytes[1], st === 0x90 && bytes[2] > 0);
   if (mode === "fm1" && panelKeys && (st === 0x90 || st === 0x80)) {
@@ -183,221 +226,239 @@ function handle(bytes) {
     if (id >= 0) post({ type: "key", id, down: st === 0x90 && bytes[2] > 0 });
     return;
   }
+  bytes = bytes.slice();
   if (midiCh && bytes[0] < 0xf0) bytes[0] = (bytes[0] & 0xf0) | (midiCh - 1);
   post({ type: "midi", bytes });
   if (mode === "fm1" && st === 0x90 && bytes[2] > 0) checkHeard((bytes[0] & 15) + 1);
 }
+// what came in last, and what it did: the way to see what a pad or switch really sends
+let lastT = 0;
+function lastIn(bytes, dev, m) {
+  const d = describe(bytes); if (!d) return;
+  const st = bytes[0] & 0xf0;
+  if ((st === 0x80 || (st === 0x90 && !bytes[2])) && Date.now() - lastT < 1500 && !m) return; // (keep a note-on's line readable)
+  lastT = Date.now();
+  const what = m ? "→ " + labelOf(m.target) : st === 0x90 || st === 0x80 ? "→ plays a note" : "→ not bound (right-click a control to bind it)";
+  $("#lastin").textContent = `${d} ${what}`;
+  $("#lastin").title = dev ? "from " + dev : "";
+}
 
-function control({ ctl, value, down, momentary }) {
-  show(ctl, value, down);
-  const t = maps[mode][ctl];
-  if (!t || t === "none") return;
-  if (t.startsWith("pb:")) return sound.board.control(t, value, down);
+const vals = {};                           // last value of each knob target (0..127), for the menu
+function run({ target: t, value, down, momentary }) {
+  light(t, value, down);
+  if (t.startsWith("pb:")) return sound.control(t, value, down);
+  if (t.startsWith("g:")) return global(t, value, down);
   if (mode === "fm1") {
     if (t.startsWith("enc:")) {
-      const n = rel.clicks(ctl, value);
+      const n = rel.clicks(t, value);
       if (n) post({ type: "enc", i: Number(t.slice(4)), clicks: n });
     } else if (t === "pot") post({ type: "pot", value: Math.round((value / 127) * 1023) });
     else if (t.startsWith("btn:")) {
       const id = Number(t.slice(4));
       post({ type: "key", id, down });
-      if (momentary) setTimeout(() => post({ type: "key", id, down: false }), 90);
+      if (momentary) setTimeout(() => { post({ type: "key", id, down: false }); light(t, null, false); }, 90);
     } else if (t.startsWith("step:") && down) {
       const [, i, d] = t.split(":");
       post({ type: "enc", i: Number(i), clicks: Number(d) });
     }
   } else if (t.startsWith("p:")) post({ type: "param", name: t.slice(2), value });
   else if (down) post({ type: "action", name: t });
+  if (momentary && !t.startsWith("btn:")) setTimeout(() => light(t, null, false), 120);
+}
+function global(t, value, down) {
+  const [, what, d] = t.split(":");
+  if (what === "master" || what === "drive" || what === "mix") { sound.setLevel(what, value / 127); return; }
+  if (!down) return;
+  if (what === "perf") perf.step(Number(d));
+  else if (what === "live") perf.toggleLive();
+  else if (what === "amp") sound.toggleSlot("nam");
+  else if (what === "cab") sound.toggleSlot("ir");
+  else if (what === "aux") sound.setAuxOn(!sound.state().aux);
+  setTimeout(paintStates, 50);
 }
 
-// ---------------------------------------------------------------- a pedal's knob or footswitch -> the MPK
-// right-click on the board, then turn a knob (for a pedal knob) or hit a pad (for a footswitch):
-// that MPK control now plays it, in the mode you're in (Escape cancels)
-let pbLearn = null;
-function startPedalLearn(target, kind, label) {
-  pbLearn = { target, kind, label };
-  document.body.classList.add("pblearn");
-  hint.textContent = `${kind === "knob" ? "Turn a knob" : "Hit a pad"} on the MPK for “${label}” (Escape cancels).`;
+// ---------------------------------------------------------------- the Controls menu
+// Every target as a menu item, grouped. A button item is pressed with the mouse too, a knob item
+// is dragged sideways (or wheeled). Right-click (or Learn, then click) to bind it: the next thing
+// you move or hit on any controller.
+let learning = false, armed = null, pedalTargets = { knob: [], pad: [] };
+const menuEl = $("#menu");
+const itemOf = (t) => menuEl.querySelector(`.mi[data-t="${CSS.escape(t)}"]`);
+function labelOf(t) {
+  for (const g of targetGroups(mode, pedalTargets)) { const i = g.items.find((x) => x.id === t); if (i) return i.label; }
+  return t;
 }
-function learnPedal(bytes) {
-  const m = matchControl(profile, bytes);
-  if (!m || (pbLearn.kind === "knob") !== isKnob(m.ctl) || (pbLearn.kind === "pad" && !m.down)) return;
-  for (const c of CONTROLS) if (maps[mode][c] === pbLearn.target) maps[mode][c] = MODES[mode].defaults[c] === pbLearn.target ? "none" : MODES[mode].defaults[c];
-  maps[mode][m.ctl] = pbLearn.target;
-  saveMap();
-  const what = isKnob(m.ctl) ? `Knob ${m.ctl.slice(1)}` : `Pad ${m.ctl.slice(1)} (bank ${m.ctl[0]})`;
-  hint.textContent = `${what} now plays “${pbLearn.label}” in ${MODES[mode].name} mode.`;
-  pbLearn = null;
-  document.body.classList.remove("pblearn");
-  renderMpk(); renderEditor();
+function renderMenu() {
+  menuEl.replaceChildren(...targetGroups(mode, pedalTargets).map((g) => {
+    const box = el("div", "grp");
+    box.append(el("h4", null, g.name));
+    const items = el("div", "items");
+    for (const it of g.items) items.append(item(it));
+    box.append(items);
+    return box;
+  }));
+  paintStates();
 }
-addEventListener("keydown", (e) => { if (e.key === "Escape" && pbLearn) { pbLearn = null; document.body.classList.remove("pblearn"); hint.textContent = ""; } });
-function saveMap() {
-  LS.set("map." + mode, Object.fromEntries(Object.entries(maps[mode]).filter(([k, v]) => MODES[mode].defaults[k] !== v)));
+function item({ id, label, type }) {
+  const b = bindOf(id);
+  const mi = el("button", `mi ${type}` + (b ? "" : " unbound") + (armed === id ? " armed" : ""));
+  mi.dataset.t = id;
+  mi.append(el("span", "l", label), el("small", "b", bindText(b)));
+  if (type === "knob") { const bar = el("i", "bar"); mi.append(bar); if (vals[id] != null) mi.style.setProperty("--v", vals[id] / 127); }
+  mi.title = `${label}: ${bindText(b)}${b?.dev ? " on " + b.dev : ""}\n${type === "knob" ? "Drag sideways or use the wheel to turn it." : "Click to press it."} Right-click: bind it to your controller.`;
+  mi.addEventListener("contextmenu", (e) => { e.preventDefault(); arm(id); });
+  mi.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    if (learning) { arm(id); return; }
+    mi.setPointerCapture(e.pointerId);
+    if (type === "button") {
+      run({ target: id, down: true });
+      const up = () => { mi.removeEventListener("pointerup", up); mi.removeEventListener("pointercancel", up); run({ target: id, down: false }); };
+      mi.addEventListener("pointerup", up); mi.addEventListener("pointercancel", up);
+    } else {
+      const x0 = e.clientX, v0 = vals[id] ?? 64;
+      const move = (ev) => run({ target: id, value: Math.max(0, Math.min(127, Math.round(v0 + (ev.clientX - x0) / 2))) });
+      const up = () => { mi.removeEventListener("pointermove", move); mi.removeEventListener("pointerup", up); };
+      mi.addEventListener("pointermove", move); mi.addEventListener("pointerup", up);
+    }
+  });
+  if (type === "knob") mi.addEventListener("wheel", (e) => { e.preventDefault(); run({ target: id, value: Math.max(0, Math.min(127, (vals[id] ?? 64) + (e.deltaY < 0 ? 3 : -3))) }); }, { passive: false });
+  return mi;
+}
+// a control fired: its item lights (held while a button is down; a flash for a knob)
+function light(t, value, down) {
+  const mi = itemOf(t);
+  if (value != null) { vals[t] = value; mi?.style.setProperty("--v", value / 127); }
+  if (!mi) return;
+  if (typeOf(t) === "knob") {
+    mi.classList.add("hit"); clearTimeout(mi._t); mi._t = setTimeout(() => mi.classList.remove("hit"), 250);
+  } else mi.classList.toggle("down", !!down);
+}
+// what's on: the firmware's lit buttons (PLAY green, REC red...), pedals, amp, cab, aux, live
+function paintStates() {
+  const st = sound?.state?.();
+  for (const mi of menuEl.querySelectorAll(".mi")) {
+    const t = mi.dataset.t;
+    let on = false, red = false;
+    if (mode === "fm1" && t.startsWith("btn:")) { const id = Number(t.slice(4)); on = (leds[id] || 0) > 0.3; red = id === 13; }
+    else if (t.endsWith(":on") && t.startsWith("pb:")) on = sound.pedalOn(t.split(":")[1]);
+    else if (st && t === "g:amp") on = st.amp;
+    else if (st && t === "g:cab") on = st.cab;
+    else if (st && t === "g:aux") on = st.aux;
+    else if (t === "g:live") on = document.body.classList.contains("live");
+    mi.classList.toggle("lit", on);
+    mi.classList.toggle("red", on && red);
+  }
+  if (st && vals["g:master"] == null) itemOf("g:master")?.style.setProperty("--v", st.master / 150);
+  perf?.refresh();
 }
 
 // ---------------------------------------------------------------- learning
-function learn(bytes) {
-  const b = bindingFrom(bytes, learnCtl);
-  if (!b) return;
-  for (const c of CONTROLS)                     // one MIDI message, one control
-    if (c !== learnCtl && profile[c] && profile[c].kind === b.kind && profile[c].ch === b.ch && profile[c].num === b.num) profile[c] = null;
-  profile[learnCtl] = b;
-  LS.set("profile", profile);
-  hint.textContent = `${learnCtl} learned (${bindText(b)}). Click another control, or Learn again to finish.`;
-  learnCtl = null;
-  renderMpk();
-  renderEditor();
+function arm(t) {
+  armed = t;
+  for (const x of menuEl.querySelectorAll(".mi.armed")) x.classList.remove("armed");
+  itemOf(t)?.classList.add("armed");
+  document.body.classList.add("arming");
+  hint.textContent = `${typeOf(t) === "knob" ? "Turn a knob or move a fader" : "Hit a pad, key, button or footswitch"} on your controller for “${labelOf(t)}”. Backspace unbinds it, Esc cancels.`;
+}
+function disarm(msg = "") {
+  armed = null;
+  document.body.classList.remove("arming");
+  for (const x of menuEl.querySelectorAll(".mi.armed")) x.classList.remove("armed");
+  hint.textContent = msg;
+}
+// true when the message was taken as the binding
+function learnFrom(bytes, dev) {
+  const b = bindingFrom(bytes, typeOf(armed));
+  if (!b) return (bytes[0] & 0xf0) === 0x80 || (bytes[0] & 0xf0) === 0x90; // (a release: ignore; a key for a knob: keep waiting)
+  if (dev) b.dev = dev;
+  const t = armed;
+  assign(binds, t, scopeOf(t, mode), b);
+  saveBinds();
+  disarm(`“${labelOf(t)}” is now ${bindText(b)}${dev ? " on " + dev : ""}.${learning ? " Click another control to bind it, or Learn to finish." : ""}`);
+  renderMenu();
+  return true;
 }
 function setLearning(on) {
   learning = on;
-  learnCtl = null;
   $("#learn").classList.toggle("on", on);
   document.body.classList.toggle("learning", on);
-  hint.textContent = on ? `Click a knob or pad on the drawing (pads learn for bank ${bank}; click BANK to switch), then move or hit it on the MPK.` : "";
-  renderMpk();
+  if (!on) disarm(); else hint.textContent = "Click a control, then move or hit what should play it on your controller.";
 }
 $("#learn").addEventListener("click", () => setLearning(!learning));
-$("#edit").addEventListener("click", () => {
-  $("#editor").hidden = !$("#editor").hidden;
-  $("#edit").classList.toggle("on", !$("#editor").hidden);
+addEventListener("keydown", (e) => {
+  if (!armed || e.target.closest?.("input, select, textarea")) return;
+  if (e.key === "Escape") disarm();
+  else if (e.key === "Backspace" || e.key === "Delete") {
+    e.preventDefault();
+    const t = armed;
+    assign(binds, t, scopeOf(t, mode), null); saveBinds();
+    disarm(`“${labelOf(t)}” is unbound.`); renderMenu();
+  }
 });
 $("#resetmap").addEventListener("click", () => {
-  maps[mode] = { ...MODES[mode].defaults };
-  LS.set("map." + mode, {});
-  renderMpk();
-  renderEditor();
+  binds[mode] = startingBinds(mode);
+  saveBinds(); renderMenu();
+  hint.textContent = `${MODES[mode].name} controls are back to the starting map (an Akai MPK Mini's factory layout). Pedal and preset bindings stay.`;
 });
-$("#resetprofile").addEventListener("click", () => {
-  profile = defaultProfile();
-  LS.set("profile", {});
-  renderEditor();
-});
-$("#bankbtn").addEventListener("click", () => setBank(bank === "A" ? "B" : "A"));
-$("#bankbtn").style.cursor = "pointer";
+// a pedal's knob or footswitch, right-clicked on the board
+function learnPedal(target) { arm(target); }
 
-// ---------------------------------------------------------------- the MPK drawing
-const bindText = (b) => (!b ? "unset" : `${b.kind === "cc" ? "CC" : b.kind === "note" ? "note" : "PC"} ${b.num} · ch ${b.ch + 1}`);
-const label = (ctl) => targetLabel(mode, ctl, maps[mode][ctl]);
-function renderMpk() {
-  // pads as on the device: 5-8 on top, 1-4 below; each shows both banks, the live one large
-  $("#pads").replaceChildren(...[5, 6, 7, 8, 1, 2, 3, 4].map((n) => {
-    const el = document.createElement("div");
-    el.className = "pad" + (learnCtl === bank + n ? " learning" : "");
-    el.dataset.pad = n;
-    el.innerHTML = `<span class="n">${n}</span><span class="a"></span><span class="b"></span>`;
-    el.querySelector(".a").textContent = label("A" + n);
-    el.querySelector(".b").textContent = label("B" + n);
-    el.title = `Pad ${n}\nBank A: ${label("A" + n)} (${bindText(profile["A" + n])})\nBank B: ${label("B" + n)} (${bindText(profile["B" + n])})`;
-    el.addEventListener("click", () => startLearn(bank + n));
-    return el;
-  }));
-  $("#knobs").replaceChildren(...KNOBS.map((k) => {
-    const el = document.createElement("div");
-    el.className = "knob" + (learnCtl === k ? " learning" : "");
-    el.dataset.ctl = k;
-    el.innerHTML = `<div class="cap"></div><span class="t"></span><span class="k">${k}</span>`;
-    el.querySelector(".t").textContent = label(k);
-    el.title = `${k}: ${label(k)} (${bindText(profile[k])})`;
-    if (knobVal[k] !== undefined) el.style.setProperty("--v", knobVal[k] / 127);
-    el.addEventListener("click", () => startLearn(k));
-    return el;
-  }));
-  showLeds();
-}
-function startLearn(ctl) {
-  if (!learning) return;
-  learnCtl = ctl;
-  hint.textContent = `Move or hit ${isKnob(ctl) ? "knob " + ctl : "pad " + ctl.slice(1) + " (bank " + ctl[0] + ")"} on the MPK…`;
-  renderMpk();
-}
-function setBank(b) {
-  bank = b;
-  $("#mpk").classList.toggle("bankB", b === "B");
-  $("#bankbtn").textContent = "BANK " + b;
-  $("#bankbtn").classList.toggle("lit", b === "B");
-}
-const knobVal = {};
-function show(ctl, value, down) {
-  if (isKnob(ctl)) {
-    const el = document.querySelector(`.knob[data-ctl="${ctl}"]`);
-    knobVal[ctl] = value;
-    if (!el) return;
-    el.style.setProperty("--v", value / 127);
-    el.classList.add("hit");
-    clearTimeout(el._t);
-    el._t = setTimeout(() => el.classList.remove("hit"), 250);
-    return;
-  }
-  if (ctl[0] !== bank) setBank(ctl[0]);          // a pad from the other bank: the MPK's BANK was pressed
-  document.querySelector(`.pad[data-pad="${ctl.slice(1)}"]`)?.classList.toggle("down", !!down);
-}
-// pads whose FM-1 button is lit by the firmware light up too (PLAY green, REC red...)
-const FM1_BTN_NAMES = ["OCT-", "OCT+", "FX", "SCL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC"];
-function showLeds() {
-  for (const el of document.querySelectorAll(".pad")) {
-    const t = maps[mode][bank + el.dataset.pad] || "";
-    const id = mode === "fm1" && t.startsWith("btn:") ? Number(t.slice(4)) : -1;
-    const on = id >= 0 && (leds[id] || 0) > 0.3;
-    el.classList.toggle("lit", on);
-    el.classList.toggle("red", on && id === 13);
-  }
-  const box = $("#leds");
-  if (box.children.length !== 14) box.replaceChildren(...FM1_BTN_NAMES.map((n) => Object.assign(document.createElement("span"), { className: "led", innerHTML: `<i></i>${n}` })));
-  [...box.children].forEach((el, i) => { el.classList.toggle("on", (leds[i] || 0) > 0.3); el.classList.toggle("red", i === 13); });
-}
-function stick(x, y) {
-  const s = $("#stick");
-  if (x !== null) s.style.setProperty("--x", x.toFixed(3));
-  if (y !== null) s.style.setProperty("--y", y.toFixed(3));
-}
-
-// the 25 keys; the MPK's OCT buttons only shift the notes it sends, so the drawn range follows
-// the notes (and the OCT lights show how far it's shifted from C3..C5)
+// ---------------------------------------------------------------- the keyboard
+// 61 keys (C2..C7); the range follows the notes played. The mouse plays it too (drag across).
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-let base = 48;
+const NKEYS = 61;
+let base = 36;
 const held = new Set();
+let mouseNote = null;
 function renderKeys() {
   const box = $("#keys");
   box.replaceChildren();
   const whites = [];
-  for (let i = 0; i < 25; i++) if (![1, 3, 6, 8, 10].includes(i % 12)) whites.push(i);
+  for (let i = 0; i < NKEYS; i++) if (![1, 3, 6, 8, 10].includes(i % 12)) whites.push(i);
   const w = 100 / whites.length;
-  for (let i = 0; i < 25; i++) {
+  for (let i = 0; i < NKEYS; i++) {
     const n = base + i, black = [1, 3, 6, 8, 10].includes(i % 12);
-    const el = document.createElement("div");
-    el.className = black ? "bk" : "wk";
-    el.dataset.note = n;
-    if (black) { const left = whites.filter((x) => x < i).length; el.style.left = `calc(${left * w}% - ${w * 0.3}%)`; el.style.width = `${w * 0.6}%`; }
-    else if (i % 12 === 0) el.textContent = NAMES[0] + (n / 12 - 1);
-    if (held.has(n)) el.classList.add("down");
-    box.append(el);
+    const k = el("div", black ? "bk" : "wk");
+    k.dataset.note = n;
+    if (black) { const left = whites.filter((x) => x < i).length; k.style.left = `calc(${left * w}% - ${w * 0.32}%)`; k.style.width = `${w * 0.64}%`; }
+    else if (i % 12 === 0) k.textContent = NAMES[0] + (n / 12 - 1);
+    if (held.has(n)) k.classList.add("down");
+    box.append(k);
   }
   applyGhosts();
-  const shift = (base - 48) / 12;
-  $("#octdn").classList.toggle("lit", shift < 0);
-  $("#octup").classList.toggle("lit", shift > 0);
-  $("#octdn").textContent = shift < 0 ? `OCT ${shift}` : "OCT −";
-  $("#octup").textContent = shift > 0 ? `OCT +${shift}` : "OCT +";
 }
+function mousePlay(n) {
+  if (mouseNote === n) return;
+  if (mouseNote != null) through([0x80, mouseNote, 0]);
+  mouseNote = n;
+  if (n != null) through([0x90, n, 100]);
+}
+$("#keys").addEventListener("pointerdown", (e) => { const k = e.target.closest("[data-note]"); if (!k || e.button) return; e.preventDefault(); mousePlay(Number(k.dataset.note)); });
+$("#keys").addEventListener("pointerover", (e) => { if (mouseNote == null || !e.buttons) return; const k = e.target.closest("[data-note]"); if (k) mousePlay(Number(k.dataset.note)); });
+addEventListener("pointerup", () => mousePlay(null));
 function noteShown(n, on) {
   if (on) held.add(n); else held.delete(n);
-  if (on && (n < base || n > base + 24)) {
+  if (on && (n < base || n >= base + NKEYS)) {
     while (n < base) base -= 12;
-    while (n > base + 24) base += 12;
-    return renderKeys();
-  }
-  document.querySelector(`#keys [data-note="${n}"]`)?.classList.toggle("down", on);
+    while (n >= base + NKEYS) base += 12;
+    renderKeys();
+  } else document.querySelector(`#keys [data-note="${n}"]`)?.classList.toggle("down", on);
   chosen = 0;
   updateChords();
   overLimit();
   if (mode === "fm1") listenSoon();
 }
+function wheel(which, v) {
+  const w = $("#" + which);
+  w.style.setProperty("--v", v.toFixed(3));
+  w.classList.toggle("lit", which === "bend" ? Math.abs(v) > 0.02 : v > 0.02);
+}
 
 // ---------------------------------------------------------------- voices (Community mode)
-// MONO / POLY for the running firmware: its description's guess until fwsynth has heard it. While
-// two or more keys are held it listens to the firmware's output for each note's pitch; a held key
-// that stays silent shows the limit. Held keys past the limit turn red.
+// MONO / POLY for the running firmware: its description's guess until SynthForge has heard it.
+// While two or more keys are held it listens to the firmware's output for each note's pitch; a
+// held key that stays silent shows the limit. Held keys past the limit turn red.
 let fwId = "", known = null, an = null, anOut = null, listenT = 0;
 function setVoices(id, info) {
   if (id === fwId && known) return paintVoices();
@@ -418,10 +479,10 @@ function paintVoices() {
   t.setAttribute("aria-pressed", String(mono));
   t.title = mono ? "Marked mono: holding several keys lights them red. Click to unmark." : "Mark this firmware mono: holding several keys will light them red.";
   const b = badge(known);
-  for (const el of document.querySelectorAll(".vbadge")) {
-    el.textContent = b.text;
-    el.className = "vbadge " + b.cls;
-    el.title = b.title;
+  for (const e of document.querySelectorAll(".vbadge")) {
+    e.textContent = b.text;
+    e.className = "vbadge " + b.cls;
+    e.title = b.title;
   }
   overLimit();
 }
@@ -441,7 +502,7 @@ function checkHeard(ch) {
     a.getFloatTimeDomainData(d);
     let p = 0;
     for (const v of d) if (Math.abs(v) > p) p = Math.abs(v);
-    if (p < 1e-4 && !document.body.classList.contains("over"))
+    if (p < 1e-4 && !document.body.classList.contains("over") && sound.state().synthOn)
       hint.textContent = `No sound from ${$("#fwname").textContent} on MIDI channel ${ch}. Try another Ch at the top: it's remembered for this firmware.`;
     else if (hint.textContent.startsWith("No sound")) hint.textContent = "";
   }, 450);
@@ -483,7 +544,7 @@ function measureVoices() {
 
 // ---------------------------------------------------------------- chords (DX7 mode)
 // The chord the held keys make, and the chords they could become: the first (or the one the
-// pointer is on) shows its missing notes on the drawing in blue, above the lowest key held.
+// pointer is on) shows its missing notes on the keyboard in blue, above the lowest key held.
 let chosen = 0, ghosts = [];
 function updateChords() {
   const name = $("#chordname"), box = $("#chordsugg");
@@ -514,51 +575,29 @@ function updateChords() {
   applyGhosts();
 }
 function applyGhosts() {
-  for (const el of document.querySelectorAll("#keys .ghost")) {
-    el.classList.remove("ghost");
-    const n = Number(el.dataset.note);
-    if (el.classList.contains("wk")) el.textContent = n % 12 === 0 ? "C" + (n / 12 - 1) : "";
+  for (const k of document.querySelectorAll("#keys .ghost")) {
+    k.classList.remove("ghost");
+    const n = Number(k.dataset.note);
+    if (k.classList.contains("wk")) k.textContent = n % 12 === 0 ? "C" + (n / 12 - 1) : "";
   }
   for (const n of ghosts) {
-    const el = document.querySelector(`#keys [data-note="${n}"]`);
-    if (!el || held.has(n)) continue;
-    el.classList.add("ghost");
-    el.dataset.label = NOTE_NAMES[n % 12];
-    if (el.classList.contains("wk")) el.textContent = NOTE_NAMES[n % 12];
+    const k = document.querySelector(`#keys [data-note="${n}"]`);
+    if (!k || held.has(n)) continue;
+    k.classList.add("ghost");
+    k.dataset.label = NOTE_NAMES[n % 12];
+    if (k.classList.contains("wk")) k.textContent = NOTE_NAMES[n % 12];
   }
-}
-
-// ---------------------------------------------------------------- map editor
-function renderEditor() {
-  $("#edtitle").textContent = `What the MPK does in ${MODES[mode].name}`;
-  $("#edgrid").replaceChildren(...CONTROLS.map((ctl) => {
-    const l = document.createElement("label");
-    l.textContent = isKnob(ctl) ? `Knob ${ctl.slice(1)}` : `Pad ${ctl.slice(1)} · bank ${ctl[0]}`;
-    const sel = document.createElement("select");
-    for (const t of targetsFor(mode, ctl)) sel.add(new Option(t.label, t.id));
-    sel.value = maps[mode][ctl] || "none";
-    if (sel.value !== (maps[mode][ctl] || "none")) { sel.add(new Option("(a removed pedal)", maps[mode][ctl])); sel.value = maps[mode][ctl]; }
-    sel.addEventListener("change", () => {
-      maps[mode][ctl] = sel.value;
-      saveMap();
-      renderMpk();
-    });
-    const small = document.createElement("small");
-    small.textContent = bindText(profile[ctl]);
-    l.append(sel, small);
-    return l;
-  }));
 }
 
 // ---------------------------------------------------------------- Send to: a second output
-// The engine's output (its window.fwsynthOut) also goes to a MediaStream played on the chosen
-// device, so the sound can reach a virtual cable (VB-CABLE, which the installer
-// names "fwsynth": Audacity records the input "fwsynth")
-// while it still plays here. Kept by the device's name: the ids change with the app's port.
+// The final output (window.fwsynthFinal) also goes to a MediaStream played on the chosen device,
+// so the sound can reach a virtual cable (VB-CABLE, which the installer names "SynthForge":
+// Audacity records the input "SynthForge") while it still plays here. Kept by the device's name:
+// the ids change with the app's port.
 const sendSel = $("#sendto"), sendEl = new Audio();
 let sendOut = null, sendDest = null;
 async function listOutputs() {
-  // never chosen (null): the VB-CABLE the installer put in, so other apps can record fwsynth
+  // never chosen (null): the VB-CABLE the installer put in, so other apps can record SynthForge
   const saved = LS.get("sendto", null);
   const want = sendSel.value ? sendSel.selectedOptions[0].text : saved;
   const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audiooutput");
@@ -566,11 +605,11 @@ async function listOutputs() {
   listHear(outs, all.find((d) => d.deviceId === "default"));
   sendSel.length = 1;
   for (const d of outs) sendSel.add(new Option(d.label || "output " + (sendSel.length), d.deviceId));
-  // the installer names the cable "fwsynth" (an existing VB-CABLE keeps its "CABLE" names)
-  const cable = [...sendSel.options].find((o) => /VB-Audio Virtual Cable/i.test(o.text));
-  const recName = cable && /^fwsynth/i.test(cable.text) ? "fwsynth" : "CABLE Output";
+  // the installer names the cable "SynthForge" (older installs "fwsynth"; an existing VB-CABLE keeps "CABLE")
+  const cable = [...sendSel.options].find((o) => CABLE.test(o.text));
+  const recName = cable && /^(fwsynth|synthforge)/i.test(cable.text) ? cable.text.split(" (")[0] : "CABLE Output";
   $("#recname").textContent = recName;
-  $("#recinfo").title = `Other apps record fwsynth from the input called “${recName}”: pick it as the recording device in Audacity, a DAW or OBS.`;
+  $("#recinfo").title = `Other apps record SynthForge from the input called “${recName}”: pick it as the recording device in Audacity, a DAW or OBS.`;
   const o = want === null ? cable : [...sendSel.options].find((o) => o.text === want);
   sendSel.value = o ? o.value : "";
   $("#recinfo").hidden = !cable;
@@ -584,7 +623,7 @@ async function listOutputs() {
 const hearSel = $("#hearon");
 const CABLE = /VB-Audio Virtual Cable/i;
 function listHear(outs, def) {
-  const want = hearSel.value !== undefined && hearSel.options.length ? hearSel.selectedOptions[0]?.text : LS.get("hearon", null);
+  const want = hearSel.options.length ? hearSel.selectedOptions[0]?.text : LS.get("hearon", null);
   const defIsCable = !!def && CABLE.test(def.label);
   hearSel.length = 0;
   if (!defIsCable) hearSel.add(new Option("Windows default", ""));
@@ -612,7 +651,7 @@ async function wireSend() {
     return;
   }
   if (out !== sendOut) {
-    if (sendOut && sendDest) try { sendOut.disconnect(sendDest); } catch {} // (the pre-amp tap, once the chain is in)
+    if (sendOut && sendDest) try { sendOut.disconnect(sendDest); } catch {} // (the pre-chain tap, once the chain is in)
     sendDest = out.context.createMediaStreamDestination();
     out.connect(sendDest);
     sendOut = out;
@@ -623,8 +662,8 @@ async function wireSend() {
     await sendEl.play();
   } catch (e) { hint.textContent = "Send to: " + e.message; }
 }
-// no cable yet: "Install recording device" (VB-Audio's VB-CABLE, named "fwsynth"); once it
-// shows up, fwsynth sends to it
+// no cable yet: "Install recording device" (VB-Audio's VB-CABLE, named "SynthForge"); once it
+// shows up, SynthForge sends to it
 $("#cableinstall").addEventListener("click", async () => {
   const b = $("#cableinstall");
   b.disabled = true; b.textContent = "Installing… (allow it in Windows' prompt)";
@@ -632,7 +671,7 @@ $("#cableinstall").addEventListener("click", async () => {
   if (r.ok) {
     LS.set("sendto", null); // send to the new cable
     for (let i = 0; i < 20 && $("#recinfo").hidden; i++) { await listOutputs(); await new Promise((ok) => setTimeout(ok, 500)); }
-    hint.textContent = $("#recinfo").hidden ? "Recording device installed: restart Windows to finish." : "Recording device ready: pick “fwsynth” as the input in Audacity, a DAW or OBS.";
+    hint.textContent = $("#recinfo").hidden ? "Recording device installed: restart Windows to finish." : "Recording device ready: pick “SynthForge” as the input in Audacity, a DAW or OBS.";
   } else hint.textContent = r.error === "cancelled" ? "Install cancelled." : "Couldn't install the recording device: " + r.error;
   b.disabled = false; b.textContent = "Install recording device";
 });
@@ -641,17 +680,56 @@ navigator.mediaDevices?.addEventListener("devicechange", listOutputs);
 setInterval(() => { if (sendSel.value && finalOut() !== sendOut) wireSend(); }, 1000);
 listOutputs();
 
-const sound = initSound({ LS, hint, frame, onLearn: startPedalLearn });
-// the pedals' knobs and footswitches, as targets for the MPK map (and its labels)
+// ---------------------------------------------------------------- sound, presets, offline
+sound = initSound({ LS, hint, frame, onLearn: learnPedal });
+sound.onChange = () => paintStates();
+// the pedals' knobs and footswitches (both chains), as menu items
 function syncPedalTargets() {
-  const t = sound.board.targets(), key = JSON.stringify(t);
+  const t = sound.targets(), key = JSON.stringify(t);
   if (key === syncPedalTargets.key) return;
   syncPedalTargets.key = key;
-  extraTargets.knob = t.knob; extraTargets.pad = t.pad;
-  renderMpk(); if (!$("#editor").hidden) renderEditor();
+  pedalTargets = t;
+  renderMenu();
 }
 setInterval(syncPedalTargets, 300);
+
+// a performance preset: everything you hear and how you play it
+const capture = () => JSON.parse(JSON.stringify({
+  mode, fw: fwId, ch: midiCh, dx7: dx7Patch, binds, sound: sound.snapshot(),
+}));
+async function restore(d) {
+  if (d.binds) { for (const k of Object.keys(binds)) binds[k] = d.binds[k] || (k === "all" ? {} : startingBinds(k)); saveBinds(); }
+  if (d.mode === "fm1" && d.fw) LS.set("midich.fw." + d.fw, d.ch ?? 0);
+  if (d.mode === "dx7") LS.set("midich.dx7", d.ch ?? 0);
+  await sound.restore(d.sound);
+  if (d.mode && d.mode !== mode) {
+    if (d.mode === "fm1") pendingFw = d.fw || null; else pendingDx7 = d.dx7 || null;
+    setMode(d.mode);
+  } else {
+    if (mode === "fm1" && d.fw && d.fw !== fwId) { $("#lcdnote").textContent = "loading…"; post({ type: "fw", id: d.fw }); }
+    if (mode === "dx7" && d.dx7) post({ type: "choose", ...d.dx7 });
+    loadCh();
+    renderMenu();
+  }
+}
+const liveToggles = () => {
+  const st = sound.state();
+  const items = [
+    { label: "AMP", on: st.amp, click: () => sound.toggleSlot("nam") },
+    { label: "CAB", on: st.cab, click: () => sound.toggleSlot("ir") },
+    { label: "AUX IN", on: st.aux, click: () => sound.setAuxOn(!st.aux) },
+    ...sound.targets().pad.map((p) => ({ label: p.label.replace(/ on\/off$/, ""), on: sound.pedalOn(p.id.split(":")[1]), click: () => sound.control(p.id, null, true) })),
+  ];
+  return { master: st.master, items, setMaster: (v) => sound.setLevel("master", v / 150) };
+};
+perf = initPerf({ LS, say: (t) => { hint.textContent = t; }, capture, restore, toggles: liveToggles });
+initOffline({ say: (t) => { hint.textContent = t; } });
+
 syncPedalTargets();
 renderKeys();
 setMode(mode);
-window.fwsynth = { handle, measureVoices, board: () => sound.board, maps: () => maps[mode], fx: () => sound.status(), addFile: (f, k) => sound.addFile(f, k), hear: () => ({ sink: frame.contentWindow?.fwsynthOut?.context.sinkId, picked: hearSel.selectedOptions[0]?.text }), send: () => ({ playing: !sendEl.paused, sink: sendEl.sinkId, tracks: sendEl.srcObject?.getAudioTracks().length || 0 }) };                 // (the smoke test plays through this, as the MPK would)
+// (the test scripts play through this, as a controller would)
+window.fwsynth = { handle, measureVoices, board: () => sound.board, binds: () => binds, perf: () => perf, sound: () => sound,
+  fx: () => sound.status(), addFile: (f, k) => sound.addFile(f, k),
+  hear: () => ({ sink: frame.contentWindow?.fwsynthOut?.context.sinkId, picked: hearSel.selectedOptions[0]?.text }),
+  send: () => ({ playing: !sendEl.paused, sink: sendEl.sinkId, tracks: sendEl.srcObject?.getAudioTracks().length || 0 }) };

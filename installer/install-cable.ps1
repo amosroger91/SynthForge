@@ -1,5 +1,5 @@
-# Run elevated when you press "Install" in fwsynth (and by the fwsynth installer): installs
-# VB-Audio's VB-CABLE from the unchanged pack in -Dir, then names it "fwsynth" (name-device.ps1).
+# Run elevated when you press "Install" in SynthForge (and by the SynthForge installer): installs
+# VB-Audio's VB-CABLE from the unchanged pack in -Dir, then names it "SynthForge" (name-device.ps1).
 # Exit 0 = the cable is there and named; anything else = it isn't.
 param([Parameter(Mandatory)][string]$Dir)
 

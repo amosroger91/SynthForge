@@ -3,35 +3,59 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>fwsynth</title>
+<title>SynthForge</title>
+<link rel="icon" href="brand/icon.png">
 <link rel="stylesheet" href="shell.css">
 </head>
 <body>
 <header>
-  <h1><span class="logo" aria-hidden="true"></span>fwsynth</h1>
+  <h1 title="SynthForge"><img class="emblem" src="brand/emblem.png" alt=""><img class="wordmark" src="brand/wordmark.png" alt="SynthForge"></h1>
   <nav id="modes">
     <button data-mode="fm1">Community</button>
     <button data-mode="dx7">DX7</button>
   </nav>
-  <label>Controller <select id="midiin"><option value="">none</option></select><span id="act"></span></label>
+  <div class="pop"><button id="ctlbtn" title="the MIDI controllers SynthForge listens to (a keyboard, pads, a foot controller: all at once)">Controllers <span id="ctlcount"></span><span id="act"></span></button>
+    <div id="ctlmenu" class="popmenu" hidden></div></div>
   <label title="MIDI channel the keys reach the synth on (M-VAVE's firmware listens on 2, Felucca's parts on 1–4)">Ch <select id="midich"></select></label>
-  <label title="where you hear fwsynth (never the recording cable)">Hear on <select id="hearon"></select></label>
-  <label title="also send fwsynth's sound to this output (a virtual cable such as VB-CABLE, to record it in Audacity), while you keep hearing it here">Send to <select id="sendto"><option value="">nowhere</option></select></label>
+  <label title="where you hear SynthForge (never the recording cable)">Hear on <select id="hearon"></select></label>
+  <label title="also send SynthForge's sound to this output (a virtual cable such as VB-CABLE, to record it in Audacity), while you keep hearing it here">Send to <select id="sendto"><option value="">nowhere</option></select></label>
   <span id="recinfo" hidden>
-    <span class="dot"></span><span class="on-text">Record “<span id="recname">fwsynth</span>” in any app</span><span class="off-text">Set Send to the VB-Audio cable to record in other apps</span>
+    <span class="dot"></span><span class="on-text">Record “<span id="recname">SynthForge</span>” in any app</span><span class="off-text">Set Send to the VB-Audio cable to record in other apps</span>
     · <a href="https://vb-audio.com/Cable/" target="_blank" rel="noopener" title="VB-CABLE is VB-Audio's donationware: support them here">VB-CABLE by VB-Audio ♥</a></span>
   <span id="cableoffer" hidden>
-    <button id="cableinstall" title="Adds a recording device called “fwsynth”: Audacity, a DAW or OBS can then record everything fwsynth plays. Windows asks for admin.">Install recording device</button>
+    <button id="cableinstall" title="Adds a recording device called “SynthForge”: Audacity, a DAW or OBS can then record everything SynthForge plays. Windows asks for admin.">Install recording device</button>
     <span class="by">brought to you by <a href="https://vb-audio.com/Cable/" target="_blank" rel="noopener" title="VB-CABLE is VB-Audio's donationware: support them here">VB-Audio ♥</a></span>
   </span>
   <span class="spacer"></span>
-  <button id="edit" title="change what each knob and pad does">Edit map</button>
-  <button id="learn" title="click a knob or pad on the drawing, then move or hit it on the MPK">Learn</button>
+  <label title="the audio buffer: smaller answers faster, larger never drops out on a busy computer (the engine restarts to change it)">Latency <select id="latency">
+    <option value="interactive">lowest</option><option value="balanced">balanced</option><option value="playback">safe</option></select></label>
+  <button id="livebtn" class="livebtn" title="full screen, big controls, one tap per preset (Esc leaves)">LIVE</button>
 </header>
+
+<!-- performance presets: everything at once (engine, firmware or patch, both chains, pedals, controller map); setlists put them in song order -->
+<div id="perfbar">
+  <b>Preset</b>
+  <select id="perfsel" title="load a performance preset"></select>
+  <button id="perfsave" title="save everything you hear now into this preset">Save</button>
+  <button id="perfnew" title="save everything you hear now as a new preset">Save as…</button>
+  <button id="perfdel" title="delete this preset">Delete</button>
+  <span class="sep"></span>
+  <b>Setlist</b>
+  <select id="setsel" title="songs in order: Next / Previous (and a foot controller) walk through them"></select>
+  <button id="setedit" title="make or change a setlist">Edit…</button>
+  <span class="sep"></span>
+  <button id="perfprev" title="previous preset (or song in the setlist)">◀</button>
+  <span id="perfnow">–</span>
+  <button id="perfnext" title="next preset (or song in the setlist)">▶</button>
+  <span class="spacer"></span>
+  <button id="offlinebtn" title="download every community firmware now, so the app works without internet">Make available offline</button>
+  <span id="offlinestat"></span>
+</div>
 
 <!-- the sound after the synth, in both modes: amp model (NAM) -> cab/room (IR) -> master -->
 <div id="fxbar">
-  <label class="master" title="fwsynth's overall volume, up to 150 %">Master <input type="range" id="master" min="0" max="150" step="1" value="100"><output id="masterval">100%</output></label>
+  <nav id="chainsel" title="which input's chain the sound bar and pedalboard edit"><button data-chain="synth">SYNTH</button><button data-chain="aux">AUX IN</button></nav>
+  <label class="master" title="SynthForge's overall volume, up to 150 %">Master <input type="range" id="master" min="0" max="150" step="1" value="100"><output id="masterval">100%</output></label>
   <div class="slot" id="slot-nam" data-kind="nam">
     <button class="power" aria-pressed="false" title="amp model on/off">AMP</button>
     <div class="tone"><img class="art" alt="" hidden><div class="who"><select class="pick" title="your amp models (.nam)"></select><span class="by"></span></div></div>
@@ -50,7 +74,14 @@
   </div>
   <a class="powered" href="https://www.tone3000.com" target="_blank" rel="noopener" title="NAM amp models and IRs from TONE3000">Powered by <img src="t3k/tone3000.svg" alt="TONE3000"></a>
   <button id="pedalsbtn" class="pedalsbtn" aria-pressed="false" title="show or hide the pedalboard">PEDALS</button>
-  <button id="t3kkeybtn" class="keybtn" title="the TONE3000 API key fwsynth uses to open their library">🔑 TONE3000 key</button>
+  <button id="t3kkeybtn" class="keybtn" title="the TONE3000 API key SynthForge uses to open their library">🔑 TONE3000 key</button>
+  <div id="auxbox" title="a guitar or any instrument on an audio input, through its own amp, cab and pedals">
+    <button id="auxon" class="power" aria-pressed="false" title="play the audio input through the AUX IN chain">AUX IN</button>
+    <select id="auxdev" title="the audio input (your interface's instrument input)"></select>
+    <label title="input level">Gain <input type="range" class="knob" id="auxgain" min="-24" max="24" step="1" value="0"><output>0 dB</output></label>
+    <span id="auxmeter" title="input level"><i></i></span>
+    <button id="synthon" class="power" aria-pressed="true" title="the synth plays too (off: only the input, through its chain)">SYNTH</button>
+  </div>
   <input type="file" id="fxfile" hidden>
 </div>
 <dialog id="t3kkey">
@@ -76,7 +107,8 @@
     <button id="boardsave">Save</button>
     <button id="boarddel" title="delete the selected saved board">Delete</button>
     <button id="boardclear" title="take every pedal off the board">Clear</button>
-    <span class="tip">Drag pedals to reorder · drag a knob up/down (Shift: fine) · double-click resets · <b>right-click</b> a knob or footswitch to play it from the MPK</span>
+    <span class="chainname" id="boardchain"></span>
+    <span class="tip">Drag pedals to reorder · drag a knob up/down (Shift: fine) · double-click resets · <b>right-click</b> a knob or footswitch to play it from your controller</span>
     <span class="credit">pedals by <a href="https://tonejs.github.io" target="_blank" rel="noopener">Tone.js</a></span>
   </div>
   <div class="floor">
@@ -95,7 +127,7 @@
   </form>
 </dialog>
 
-<!-- Community: which firmware, and how the MPK plays it -->
+<!-- Community: which firmware, and how the controller plays it -->
 <div id="fwbar" class="fm1only">
   <label class="fwpick">Firmware <select id="fw"><option>loading the community firmwares…</option></select></label>
   <span class="vbadge unknown">VOICES ?</span>
@@ -112,31 +144,22 @@
 <iframe id="engine" title="synth engine" allow="midi; autoplay"></iframe>
 
 <main id="stage">
-  <section id="mpkwrap">
+  <!-- everything SynthForge can do, as menu items: each lights up when its control is pressed,
+       shows what it's bound to, and learns from any MIDI controller (right-click) -->
+  <section id="controls">
+    <div class="ctlhead">
+      <b>Controls</b>
+      <span id="lastin" title="the last thing your controllers sent">waiting for MIDI…</span>
+      <span class="spacer"></span>
+      <button id="learn" title="then click a control and move or hit something on your controller (or right-click any control)">Learn</button>
+      <button id="resetmap" title="this mode's controls back to the starting map">Reset</button>
+    </div>
     <div id="hint"></div>
     <div id="chords" class="dx7only" aria-live="polite">
       <div id="chordname"></div>
       <div id="chordsugg"></div>
     </div>
-    <div class="mpk" id="mpk">
-      <div class="brand"><b>AKAI</b> <span>MPK mini</span></div>
-      <div class="left">
-        <div class="joy" title="joystick: pitch bend (left/right), modulation (up)"><div class="stick" id="stick"></div></div>
-        <div class="sbtns">
-          <span>ARP</span><span>TAP</span><span id="octdn">OCT −</span><span id="octup">OCT +</span>
-          <span>FULL LVL</span><span>NOTE RPT</span><span id="bankbtn">BANK A</span><span id="sustain">SUSTAIN</span>
-        </div>
-      </div>
-      <div class="pads" id="pads"></div>
-      <div class="knobs" id="knobs"></div>
-      <div class="keys" id="keys"></div>
-    </div>
-    <div id="editor" hidden>
-      <div class="edhead"><strong id="edtitle"></strong>
-        <button id="resetmap">Reset this mode's map</button>
-        <button id="resetprofile">Reset learned controls</button></div>
-      <div class="edgrid" id="edgrid"></div>
-    </div>
+    <div id="menu"></div>
   </section>
 
   <aside id="side" class="fm1only">
@@ -144,7 +167,7 @@
       <div class="eyebrow">Now playing</div>
       <h2 id="fwname">–</h2>
       <div id="fwby"></div>
-      <div class="voicesline"><span class="vbadge unknown">VOICES ?</span><small>hold 2+ keys: fwsynth listens for how many play</small></div>
+      <div class="voicesline"><span class="vbadge unknown">VOICES ?</span><small>hold 2+ keys: SynthForge listens for how many play</small></div>
       <p id="fwabout"></p>
       <div id="fwlinks"></div>
     </section>
@@ -152,9 +175,47 @@
       <canvas id="lcd" width="240" height="240" aria-label="the firmware's screen"></canvas>
       <div id="lcdnote">starting…</div>
     </div>
-    <div class="leds" id="leds" aria-label="the firmware's button lights"></div>
   </aside>
 </main>
+
+<!-- a keyboard: what's held (from any controller), playable with the mouse -->
+<footer id="kbd">
+  <div class="wheels">
+    <div class="wheel" id="bend" title="pitch bend"><i></i></div>
+    <div class="wheel" id="mod" title="modulation"><i></i></div>
+    <span id="sustain" title="sustain pedal">SUS</span>
+  </div>
+  <div class="keys" id="keys"></div>
+</footer>
+
+<!-- live: full screen, big controls, instant preset switching -->
+<div id="live" hidden>
+  <div class="lhead">
+    <img src="brand/emblem.png" alt="">
+    <div class="lnow"><div id="livesong">–</div><div id="livepreset"></div></div>
+    <span class="spacer"></span>
+    <button id="liveexit" title="leave live mode (Esc)">✕ Exit</button>
+  </div>
+  <div class="lmain">
+    <button id="liveprev" class="big">◀<small>previous</small></button>
+    <div id="livelist"></div>
+    <button id="livenext" class="big">▶<small>next</small></button>
+  </div>
+  <div class="lfoot">
+    <label class="lmaster">Master <input type="range" id="livemaster" min="0" max="150" step="1"><output id="livemasterval"></output></label>
+    <div id="livetoggles"></div>
+  </div>
+</div>
+
+<dialog id="setdlg">
+  <form method="dialog">
+    <h3>Setlist</h3>
+    <div class="setrow"><select id="setpick"></select><input id="setname" placeholder="setlist name" spellcheck="false"><button type="button" id="setnewlist">New</button><button type="button" id="setdellist">Delete</button></div>
+    <ol id="setsongs"></ol>
+    <button type="button" id="setadd">+ Add song</button>
+    <footer><span class="spacer"></span><button value="">Close</button></footer>
+  </form>
+</dialog>
 
 <script type="module" src="shell.js"></script>
 </body>

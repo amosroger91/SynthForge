@@ -1,9 +1,9 @@
-# Run elevated by the fwsynth installer right after it installs VB-CABLE: names the cable's
-# recording side "fwsynth" so other apps (Audacity, a DAW, OBS) list it as
-# "fwsynth (VB-Audio Virtual Cable)". The playback side becomes "fwsynth playback".
+# Run elevated by the SynthForge installer right after it installs VB-CABLE: names the cable's
+# recording side "SynthForge" so other apps (Audacity, a DAW, OBS) list it as
+# "SynthForge (VB-Audio Virtual Cable)". The playback side becomes "SynthForge playback".
 # Only the Windows endpoint names change; VB-Audio's driver and files stay as shipped.
 # Exit code: number of endpoints named (0 = cable not there yet).
-param([string]$Name = "fwsynth")
+param([string]$Name = "SynthForge")
 
 Add-Type -TypeDefinition @"
 using System;

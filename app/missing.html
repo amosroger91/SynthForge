@@ -8,6 +8,6 @@
 <script>
   const mode = new URLSearchParams(location.search).get("mode");
   document.getElementById("m").innerHTML = mode === "dx7"
-    ? "<h2>The DX7 page isn't built</h2><p>In the fwsynth folder run <code>npm run build:dx7</code>, then switch modes again.</p>"
-    : "<h2>The FM-1 emulator isn't built</h2><p>fwsynth runs firmwares with <a style='color:#ff9f1c' href='https://github.com/joakimeriksson/fm1-emu'>fm1-emu</a> (MIT), built to WebAssembly. In the fwsynth folder run <code>npm run build:fm1</code> (needs Rust with the wasm32-unknown-unknown target), then switch modes again.</p>";
+    ? "<h2>The DX7 page isn't built</h2><p>In the SynthForge folder run <code>npm run build:dx7</code>, then switch modes again.</p>"
+    : "<h2>The FM-1 emulator isn't built</h2><p>SynthForge runs firmwares with <a style='color:#ff9f1c' href='https://github.com/joakimeriksson/fm1-emu'>fm1-emu</a> (MIT), built to WebAssembly. In the SynthForge folder run <code>npm run build:fm1</code> (needs Rust with the wasm32-unknown-unknown target), then switch modes again.</p>";
 </script></body></html>
