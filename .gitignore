@@ -23,3 +23,7 @@ pedal-shot.png
 rig-shot.png
 agent-check.png
 agent-chat.png
+
+# promo recordings (scripts/promo.cjs): the raw take and its marks
+docs/promo/take.mkv
+docs/promo/marks.json
